@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "properties": {
+    "well_id": {"type": "string"},
+    "well_name": {"type": "string"},
+    "field_name": {"type": "string"},
+    "latitude": {"type": "number"},
+    "longitude": {"type": "number"},
+    "spud_date": {"type": "string", "format": "date"},
+    "total_depth_m": {"type": "number"},
+    "formations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "top_depth_m": {"type": "number"},
+          "base_depth_m": {"type": "number"},
+          "lithology": {"type": "string"}
+        },
+        "required": ["name", "top_depth_m"]
+      }
+    },
+    "drilling_events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "depth_m": {"type": "number"},
+          "event_type": {"type": "string", "enum": ["kick", "loss_circulation", "stuck_pipe", "blowout", "NPT", "other"]},
+          "description": {"type": "string"},
+          "mud_weight_ppg": {"type": "number"},
+          "npt_hours": {"type": "number"}
+        },
+        "required": ["depth_m", "event_type"]
+      }
+    },
+    "equipment": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "lessons_learned_text": {"type": "string"}
+  },
+  "required": ["well_id", "latitude", "longitude"]
+}

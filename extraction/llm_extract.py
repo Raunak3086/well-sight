@@ -1,0 +1,108 @@
+import os
+import json
+import jsonschema
+from openai import OpenAI
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# We'll use OpenAI for hackathon simplicity, but can be swapped out
+client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+
+# Load schema
+SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
+with open(SCHEMA_PATH, 'r') as f:
+    WELL_SCHEMA = json.load(f)
+
+def extract_structured_data(raw_text, max_retries=1):
+    """
+    Calls LLM to extract structured data from raw text using JSON schema.
+    Validates output and retries if needed.
+    """
+    system_prompt = """
+    You are an expert drilling engineer and data extractor. 
+    Extract the well information from the provided text and format it EXACTLY according to the JSON schema.
+    If a field is missing in the text, omit it if it's optional, or provide a reasonable default/null if required.
+    """
+    
+    prompt = f"Extract well data from the following text:\n\n{raw_text}"
+    
+    for attempt in range(max_retries + 1):
+        try:
+            response = client.chat.completions.create(
+                model="gpt-4o-mini", # Using gpt-4o-mini for better structured output and lower cost
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": prompt}
+                ],
+                tools=[{
+                    "type": "function",
+                    "function": {
+                        "name": "extract_well_data",
+                        "description": "Extracts structured well data from report text",
+                        "parameters": WELL_SCHEMA
+                    }
+                }],
+                tool_choice={"type": "function", "function": {"name": "extract_well_data"}}
+            )
+            
+            # Parse the function call arguments
+            tool_call = response.choices[0].message.tool_calls[0]
+            extracted_json = json.loads(tool_call.function.arguments)
+            
+            # Validate against schema
+            jsonschema.validate(instance=extracted_json, schema=WELL_SCHEMA)
+            
+            return extracted_json
+            
+        except json.JSONDecodeError as e:
+            print(f"Attempt {attempt + 1}: JSON parsing failed: {e}")
+            prompt += f"\n\nPrevious attempt failed with JSON error: {e}. Please ensure valid JSON."
+        except jsonschema.exceptions.ValidationError as e:
+            print(f"Attempt {attempt + 1}: Schema validation failed: {e.message}")
+            prompt += f"\n\nPrevious attempt failed schema validation: {e.message}. Please fix it."
+        except Exception as e:
+            print(f"Attempt {attempt + 1}: API call failed: {e}")
+            
+    print("Failed to extract valid data after retries.")
+    return None
+
+def process_raw_json(raw_json_path, output_dir="data/structured"):
+    """Reads raw JSON from ingestion, extracts structured data, and saves it."""
+    with open(raw_json_path, 'r', encoding='utf-8') as f:
+        doc_data = json.load(f)
+        
+    doc_id = doc_data['doc_id']
+    
+    # Combine text from all pages for extraction (or chunk if too large)
+    # For a hackathon, we might just take the first few pages for metadata
+    # and all pages for events/lessons.
+    full_text = ""
+    for page in doc_data['pages']:
+        full_text += f"\n--- Page {page['page_num']} ---\n"
+        full_text += page['raw_text']
+        # also include table text roughly
+        for table in page['tables']:
+            for row in table:
+                full_text += " | ".join(str(cell) if cell else "" for cell in row) + "\n"
+                
+    # Truncate if too long for simple model (e.g. 15k chars)
+    text_to_process = full_text[:15000] 
+    
+    print(f"Extracting structured data for {doc_id}...")
+    structured_data = extract_structured_data(text_to_process)
+    
+    if structured_data:
+        os.makedirs(output_dir, exist_ok=True)
+        out_path = os.path.join(output_dir, f"{doc_id}_structured.json")
+        
+        # Add the doc_id to the structured data if not present
+        if "well_id" not in structured_data or not structured_data["well_id"]:
+            structured_data["well_id"] = doc_id
+            
+        with open(out_path, 'w', encoding='utf-8') as f:
+            json.dump(structured_data, f, indent=2)
+            
+        print(f"Successfully saved structured data to {out_path}")
+        return structured_data
+    return None

@@ -1,0 +1,97 @@
+import os
+import json
+from neo4j import GraphDatabase
+from dotenv import load_dotenv
+
+load_dotenv()
+
+NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
+NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "password")
+
+def get_driver():
+    return GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+
+def load_well_to_graph(structured_data):
+    """Loads a structured JSON record into Neo4j using Cypher MERGE statements."""
+    driver = get_driver()
+    
+    with driver.session() as session:
+        # Create/Merge Well Node
+        well_query = """
+        MERGE (w:Well {well_id: $well_id})
+        SET w.name = $well_name,
+            w.field_name = $field_name,
+            w.lat = $lat,
+            w.lon = $lon,
+            w.spud_date = $spud_date,
+            w.total_depth_m = $total_depth_m
+        """
+        session.run(well_query, 
+                    well_id=structured_data.get("well_id"),
+                    well_name=structured_data.get("well_name", ""),
+                    field_name=structured_data.get("field_name", ""),
+                    lat=structured_data.get("latitude", 0.0),
+                    lon=structured_data.get("longitude", 0.0),
+                    spud_date=structured_data.get("spud_date", ""),
+                    total_depth_m=structured_data.get("total_depth_m", 0.0))
+        
+        # Formations
+        for form in structured_data.get("formations", []):
+            form_query = """
+            MATCH (w:Well {well_id: $well_id})
+            MERGE (f:Formation {name: $name})
+            SET f.lithology = $lithology
+            MERGE (w)-[r:PENETRATES]->(f)
+            SET r.top_depth_m = $top_depth_m,
+                r.base_depth_m = $base_depth_m
+            """
+            session.run(form_query,
+                        well_id=structured_data.get("well_id"),
+                        name=form.get("name", "Unknown"),
+                        lithology=form.get("lithology", ""),
+                        top_depth_m=form.get("top_depth_m", 0.0),
+                        base_depth_m=form.get("base_depth_m", 0.0))
+            
+        # Events
+        for event in structured_data.get("drilling_events", []):
+            event_query = """
+            MATCH (w:Well {well_id: $well_id})
+            CREATE (e:Event {
+                type: $type, 
+                depth_m: $depth_m, 
+                description: $description,
+                mud_weight_ppg: $mud_weight_ppg,
+                npt_hours: $npt_hours
+            })
+            MERGE (w)-[:EXPERIENCED]->(e)
+            """
+            session.run(event_query,
+                        well_id=structured_data.get("well_id"),
+                        type=event.get("event_type", "other"),
+                        depth_m=event.get("depth_m", 0.0),
+                        description=event.get("description", ""),
+                        mud_weight_ppg=event.get("mud_weight_ppg", 0.0),
+                        npt_hours=event.get("npt_hours", 0.0))
+            
+        # Equipment
+        for eq in structured_data.get("equipment", []):
+            eq_query = """
+            MATCH (w:Well {well_id: $well_id})
+            MERGE (e:Equipment {name: $name})
+            MERGE (w)-[:USED]->(e)
+            """
+            session.run(eq_query,
+                        well_id=structured_data.get("well_id"),
+                        name=eq)
+            
+    print(f"Successfully loaded well {structured_data.get('well_id')} into Neo4j.")
+
+def process_directory(directory="data/structured"):
+    """Loads all structured JSON files in a directory to Neo4j."""
+    for filename in os.listdir(directory):
+        if filename.endswith(".json"):
+            filepath = os.path.join(directory, filename)
+            with open(filepath, 'r') as f:
+                data = json.load(f)
+                load_well_to_graph(data)

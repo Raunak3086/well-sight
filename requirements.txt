@@ -1,0 +1,17 @@
+pdfplumber
+paddleocr
+faiss-cpu
+sentence-transformers
+neo4j
+folium
+scikit-learn
+fastapi
+uvicorn
+streamlit
+jsonschema
+pydantic
+openai
+pandas
+numpy
+python-multipart
+python-dotenv
