@@ -6,8 +6,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# We'll use OpenAI for hackathon simplicity, but can be swapped out
-client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
+
+client = OpenAI(
+    base_url=OLLAMA_BASE_URL,
+    api_key="ollama"
+)
 
 # Load schema
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
@@ -30,7 +35,7 @@ def extract_structured_data(raw_text, max_retries=1):
     for attempt in range(max_retries + 1):
         try:
             response = client.chat.completions.create(
-                model="gpt-4o-mini", # Using gpt-4o-mini for better structured output and lower cost
+                model=OLLAMA_MODEL,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}

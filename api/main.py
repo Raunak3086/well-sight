@@ -18,7 +18,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 app = FastAPI(title="NWIS API")
-client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
+
+client = OpenAI(
+    base_url=OLLAMA_BASE_URL,
+    api_key="ollama"
+)
 
 # Initialize search index
 search_index = FAISSIndex()
@@ -54,8 +60,8 @@ def pipeline_task(file_path: str):
 
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
-    os.makedirs("data/raw_pdfs", exist_ok=True)
-    file_path = f"data/raw_pdfs/{file.filename}"
+    os.makedirs("data/raw_uploads", exist_ok=True)
+    file_path = f"data/raw_uploads/{file.filename}"
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
         
@@ -86,7 +92,7 @@ def chat_rag(req: RAGQuery):
     
     try:
         response = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=OLLAMA_MODEL,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt}

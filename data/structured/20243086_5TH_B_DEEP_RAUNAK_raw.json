@@ -1,0 +1,53 @@
+{
+  "doc_id": "20243086_5TH_B_DEEP_RAUNAK",
+  "pages": [
+    {
+      "page_num": 1,
+      "raw_text": "SUBJECT: EMBEDDED SYSTEMS ASSIGNEMENT-5\nAUGUST 2026 To be done using MCU 8051 Simulator:\nth\nNAME: DEEP RAUNAK\nREG NO: 20243086\nSECTION : B\nSUBMISSION DATE: 24th aug.26",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 2,
+      "raw_text": "1) Write an 8051 Assembly language program to count the number of occurrences of\nthe character \u201cG\u201d in the string \u201cPROGRAMMINGDATA\u201d. Store the resulting count at\nmemory location 30H.\nORG 0000H\nMOV DPTR, #stringData\nMOV R1, #00H\nMOV R2, #00H\ncountLoop: MOV A, R2\nMOVC A, @A+DPTR\nJZ endString\nCJNE A, #'G', skipChar\nINC R1\nskipChar: INC R2\nSJMP countLoop\nendString: MOV 30H, R1\nendProgram: SJMP endProgram\nORG 0100H\nstringData: DB 'PROGRAMMINGDATA', 0",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 3,
+      "raw_text": "2) Write an 8051 Assembly Language Program to sort the string\n\"MICROCONTROLLER\" in ascending alphabetical order. Store the string starting\nfrom memory location 35H and use suitable loops, comparison, and jump instructions\nto arrange the characters in alphabetical order. Store the sorted string back in\nmemory.\nORG 0000H\nMOV DPTR, #unsortedString\nMOV R0, #35H\nMOV R1, #0FH\nloadLoop: CLR A\nMOVC A, @A+DPTR\nMOV @R0, A\nINC DPTR\nINC R0\nDJNZ R1, loadLoop\nMOV R3, #0EH\nouterLoop: MOV A, R3\nMOV R4, A\nMOV R0, #35H\ninnerLoop: MOV A, @R0\nINC R0\nMOV B, @R0\nCJNE A, B, compareChars\nSJMP nextPair\ncompareChars: JC nextPair\nMOV @R0, A\nDEC R0",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 4,
+      "raw_text": "MOV @R0, B\nINC R0\nnextPair: DJNZ R4, innerLoop\nDJNZ R3, outerLoop\nendProgram: SJMP endProgram\nORG 0200H\nunsortedString: DB\n'MICROCONTROLLER'",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 5,
+      "raw_text": "3) Write an 8051 Assembly Language Program to find the prime factors of the\nhexadecimal number 60H and store the resulting factors sequentially in\nmemory starting from 40H.\nORG 0000H\nMOV R0, #40H\nMOV R1, #60H\nMOV R2, #02H\nfactorLoop: MOV A, R1\nDEC A\nJZ endProgram\nMOV A, R1\nMOV B, R2\nDIV AB\nMOV A, B\nJNZ notDivisible\nMOV A, R2\nMOV @R0, A\nINC R0\nMOV A, R1\nMOV B, R2\nDIV AB\nMOV R1, A\nSJMP factorLoop\nnotDivisible: INC R2\nSJMP factorLoop\nendProgram: SJMP endProgram",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 6,
+      "raw_text": "",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 7,
+      "raw_text": "4) Write an 8051 Assembly Language Program to find the prime factors of the\nhexadecimal number 48H and calculate their sum. Store the prime factors sequentially\nin memory starting from 30H, store the final sum at 40H, and store the carry at 41H.\nORG 0000H\nMOV R0, #30H\nMOV R1, #48H\nMOV R2, #02H\nMOV R3, #00H\nMOV R4, #00H\nfactorLoop: MOV A, R1\nDEC A\nJZ calculateFinal\nMOV A, R1\nMOV B, R2\nDIV AB\nMOV A, B\nJNZ notDivisible\nMOV A, R2\nMOV @R0, A\nINC R0\nADD A, R3\nMOV R3, A\nJNC updateNumber\nINC R4\nupdateNumber: MOV A, R1\nMOV B, R2\nDIV AB\nMOV R1, A",
+      "tables": [],
+      "source": "digital"
+    },
+    {
+      "page_num": 8,
+      "raw_text": "SJMP factorLoop\nnotDivisible: INC R2\nSJMP factorLoop\ncalculateFinal: MOV 40H, R3\nMOV 41H, R4\nendProgram: SJMP endProgram",
+      "tables": [],
+      "source": "digital"
+    }
+  ]
+}

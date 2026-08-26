@@ -3,35 +3,40 @@ import json
 import pdfplumber
 from .extract_pdf import extract_pdf_data
 from .extract_ocr import extract_ocr_data
+from .extract_csv import extract_csv_data
 
-def process_document(pdf_path, output_dir="data/structured"):
+def process_document(file_path, output_dir="data/structured"):
     """
-    Routes a document to either digital extraction or OCR based on text density.
+    Routes a document to either CSV, digital extraction, or OCR based on extension and text density.
     Saves the output as a JSON file.
     """
-    doc_id = os.path.basename(pdf_path).replace('.pdf', '')
+    doc_id = os.path.basename(file_path).replace('.pdf', '').replace('.csv', '')
     
-    # Heuristic: check first page for text density
-    try:
-        with pdfplumber.open(pdf_path) as pdf:
-            if len(pdf.pages) > 0:
-                first_page = pdf.pages[0]
-                text = first_page.extract_text()
-                
-                if text and len(text.strip()) > 50:
-                    # Likely a digital PDF
-                    print(f"Routing '{doc_id}' to Digital Extractor")
-                    pages_data = extract_pdf_data(pdf_path)
+    if file_path.lower().endswith('.csv'):
+        print(f"Routing '{doc_id}' to CSV Extractor")
+        pages_data = extract_csv_data(file_path)
+    else:
+        # Heuristic: check first page for text density
+        try:
+            with pdfplumber.open(file_path) as pdf:
+                if len(pdf.pages) > 0:
+                    first_page = pdf.pages[0]
+                    text = first_page.extract_text()
+                    
+                    if text and len(text.strip()) > 50:
+                        # Likely a digital PDF
+                        print(f"Routing '{doc_id}' to Digital Extractor")
+                        pages_data = extract_pdf_data(file_path)
+                    else:
+                        # Likely a scanned PDF
+                        print(f"Routing '{doc_id}' to OCR Extractor")
+                        pages_data = extract_ocr_data(file_path)
                 else:
-                    # Likely a scanned PDF
-                    print(f"Routing '{doc_id}' to OCR Extractor")
-                    pages_data = extract_ocr_data(pdf_path)
-            else:
-                print(f"Document '{doc_id}' has no pages.")
-                return None
-    except Exception as e:
-        print(f"Failed to process {pdf_path}: {e}")
-        return None
+                    print(f"Document '{doc_id}' has no pages.")
+                    return None
+        except Exception as e:
+            print(f"Failed to process {file_path}: {e}")
+            return None
 
     result = {
         "doc_id": doc_id,

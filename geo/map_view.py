@@ -16,10 +16,14 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0, output_html="dat
     """
     
     wells = []
-    with driver.session() as session:
-        result = session.run(query)
-        for r in result:
-            wells.append(r.data())
+    try:
+        with driver.session() as session:
+            result = session.run(query)
+            for r in result:
+                wells.append(r.data())
+    except Exception as e:
+        print(f"Warning: Could not fetch wells from Neo4j: {e}")
+        # Continue with empty wells list if DB is down
             
     from graph.offset_edges import haversine
     

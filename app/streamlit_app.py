@@ -89,12 +89,14 @@ with tab3:
 
 with tab4:
     st.header("Document Ingestion")
-    uploaded_file = st.file_uploader("Upload a Drilling Report PDF", type=["pdf"])
+    uploaded_file = st.file_uploader("Upload a Drilling Report (PDF or CSV)", type=["pdf", "csv"])
     if uploaded_file is not None:
         if st.button("Upload & Process"):
             with st.spinner("Uploading..."):
                 try:
-                    files = {"file": (uploaded_file.name, uploaded_file.getvalue(), "application/pdf")}
+                    # Provide correct mime type based on file extension
+                    mime_type = "text/csv" if uploaded_file.name.endswith(".csv") else "application/pdf"
+                    files = {"file": (uploaded_file.name, uploaded_file.getvalue(), mime_type)}
                     res = requests.post(f"{API_URL}/ingest", files=files)
                     st.success(res.json().get("message", "Uploaded successfully"))
                 except Exception as e:
