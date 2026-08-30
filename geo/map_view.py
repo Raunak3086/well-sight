@@ -74,7 +74,4 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0, output_html="dat
             fillColor=color
         ).add_to(m)
         
-    import os
-    os.makedirs(os.path.dirname(output_html) if os.path.dirname(output_html) else ".", exist_ok=True)
-    m.save(output_html)
     return m, nearby_wells

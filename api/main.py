@@ -70,8 +70,8 @@ async def ingest_document(background_tasks: BackgroundTasks, file: UploadFile = 
 
 @app.get("/wells/nearby")
 def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
-    _, wells = generate_offset_map(lat, lon, radius_km)
-    return {"wells": wells}
+    m, wells = generate_offset_map(lat, lon, radius_km)
+    return {"wells": wells, "map_html": m.get_root().render()}
 
 @app.post("/chat")
 def chat_rag(req: RAGQuery):

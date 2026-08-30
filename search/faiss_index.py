@@ -22,6 +22,9 @@ class FAISSIndex:
         self.metadata.extend(metadatas)
         
     def search(self, query, k=5):
+        if self.index.ntotal == 0:
+            return []
+            
         query_emb = get_embedding(query)
         distances, indices = self.index.search(np.array([query_emb]).astype('float32'), k)
         

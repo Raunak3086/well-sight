@@ -23,13 +23,12 @@ with tab1:
         if st.button("Generate Map"):
             try:
                 res = requests.get(f"{API_URL}/wells/nearby", params={"lat": lat, "lon": lon, "radius_km": radius})
-                wells = res.json().get("wells", [])
+                data = res.json()
+                wells = data.get("wells", [])
                 st.write(f"Found {len(wells)} wells within {radius} km.")
-                # We can load the map HTML directly if it was saved locally
-                if os.path.exists("data/map.html"):
-                    with open("data/map.html", 'r') as f:
-                        html_data = f.read()
-                    st.components.v1.html(html_data, height=500)
+                
+                if "map_html" in data:
+                    st.components.v1.html(data["map_html"], height=500)
             except Exception as e:
                 st.error(f"Error connecting to API: {e}")
 

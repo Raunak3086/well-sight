@@ -55,6 +55,18 @@ def extract_structured_data(raw_text, max_retries=1):
             tool_call = response.choices[0].message.tool_calls[0]
             extracted_json = json.loads(tool_call.function.arguments)
             
+            # Fallback logic for optional coordinates
+            for key in ["latitude", "longitude"]:
+                if key in extracted_json:
+                    val = extracted_json[key]
+                    if val is None or val == "" or str(val).strip().upper() in ["N/A", "NULL", "NONE"]:
+                        del extracted_json[key]
+                    elif isinstance(val, str):
+                        try:
+                            extracted_json[key] = float(val)
+                        except ValueError:
+                            del extracted_json[key]
+            
             # Validate against schema
             jsonschema.validate(instance=extracted_json, schema=WELL_SCHEMA)
             

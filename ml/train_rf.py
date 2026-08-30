@@ -82,7 +82,15 @@ def predict_risk(features_dict, model_dir="data/models"):
             
     X = X[expected_features]
     
-    risk_prob = clf.predict_proba(X)[0][1] if hasattr(clf, "predict_proba") else 0.0
+    if hasattr(clf, "predict_proba"):
+        probs = clf.predict_proba(X)[0]
+        if len(probs) > 1:
+            risk_prob = float(probs[1])
+        else:
+            risk_prob = 1.0 if clf.classes_[0] == 1 else 0.0
+    else:
+        risk_prob = 0.0
+    
     pred_npt = reg.predict(X)[0]
     
     return {

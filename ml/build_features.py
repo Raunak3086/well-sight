@@ -30,7 +30,7 @@ def build_feature_table(output_path="data/ml_features.csv"):
            num_offset_losses,
            coalesce(avg_offset_npt, 0) AS avg_offset_npt,
            sum(CASE WHEN ANY(e IN events WHERE e.type IN ['kick', 'loss_circulation', 'stuck_pipe']) THEN 1 ELSE 0 END) > 0 AS target_has_issue,
-           sum(CASE WHEN coalesce([ev IN events | ev.npt_hours][0], 0) > 0 THEN [ev IN events | ev.npt_hours][0] ELSE 0 END) AS target_npt_hours
+           sum(CASE WHEN coalesce([ev IN events WHERE ev IS NOT NULL | ev.npt_hours][0], 0) > 0 THEN [ev IN events WHERE ev IS NOT NULL | ev.npt_hours][0] ELSE 0 END) AS target_npt_hours
     """
     
     with driver.session() as session:

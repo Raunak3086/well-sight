@@ -41,5 +41,5 @@
     },
     "lessons_learned_text": {"type": "string"}
   },
-  "required": ["well_id", "latitude", "longitude"]
+  "required": ["well_id"]
 }
