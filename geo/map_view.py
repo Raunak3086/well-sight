@@ -30,7 +30,7 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0, output_html="dat
     # Filter wells by distance to target
     nearby_wells = []
     for w in wells:
-        if w["lat"] and w["lon"]:
+        if w.get("lat") is not None and w.get("lon") is not None:
             dist = haversine(target_lat, target_lon, w["lat"], w["lon"])
             if dist <= radius_km:
                 w["distance"] = dist
