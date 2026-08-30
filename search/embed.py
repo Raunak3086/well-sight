@@ -1,3 +1,14 @@
+import warnings
+import logging
+
+# Suppress urllib3 and requests dependency warnings
+warnings.filterwarnings("ignore")
+logging.getLogger("urllib3").setLevel(logging.ERROR)
+
+# Suppress HuggingFace transformers logging (like UNEXPECTED position_ids)
+import transformers
+transformers.logging.set_verbosity_error()
+
 from sentence_transformers import SentenceTransformer
 
 # Load model globally to avoid reloading
