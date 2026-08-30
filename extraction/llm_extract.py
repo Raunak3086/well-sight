@@ -55,11 +55,28 @@ def extract_structured_data(raw_text, max_retries=1):
             
             # Parse the function call arguments
             message = response.choices[0].message
-            if not message.tool_calls:
-                raise Exception(f"Model did not return tool calls. Raw response: {message.content}")
             
-            tool_call = message.tool_calls[0]
-            extracted_json = json.loads(tool_call.function.arguments)
+            extracted_json = None
+            if message.tool_calls:
+                tool_call = message.tool_calls[0]
+                extracted_json = json.loads(tool_call.function.arguments)
+            elif message.content:
+                # Sometimes the model puts the JSON directly in the content
+                try:
+                    # Find the first '{' and last '}' to extract JSON block
+                    content = message.content
+                    start_idx = content.find('{')
+                    end_idx = content.rfind('}')
+                    if start_idx != -1 and end_idx != -1:
+                        json_str = content[start_idx:end_idx+1]
+                        extracted_json = json.loads(json_str)
+                    else:
+                        extracted_json = json.loads(content)
+                except Exception as e:
+                    raise Exception(f"Model did not return tool calls and content is not valid JSON. Raw response: {message.content}")
+            
+            if not extracted_json:
+                raise Exception(f"Failed to extract JSON from response. Raw response: {message.content}")
             
             # Clean up all None and empty values
             def remove_empty(data):
