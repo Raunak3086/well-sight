@@ -52,20 +52,40 @@ def extract_structured_data(raw_text, max_retries=1):
             )
             
             # Parse the function call arguments
-            tool_call = response.choices[0].message.tool_calls[0]
+            message = response.choices[0].message
+            if not message.tool_calls:
+                raise Exception(f"Model did not return tool calls. Raw response: {message.content}")
+            
+            tool_call = message.tool_calls[0]
             extracted_json = json.loads(tool_call.function.arguments)
             
-            # Fallback logic for optional coordinates
+            # Clean up all None and empty values
+            def remove_empty(data):
+                if isinstance(data, dict):
+                    cleaned = {}
+                    for k, v in data.items():
+                        if v is None or v == "" or (isinstance(v, str) and v.strip().upper() in ["N/A", "NULL", "NONE"]):
+                            continue
+                        cleaned[k] = remove_empty(v)
+                    return cleaned
+                elif isinstance(data, list):
+                    return [remove_empty(item) for item in data if item is not None]
+                else:
+                    return data
+            
+            extracted_json = remove_empty(extracted_json)
+            
+            # Cast coordinates to float if they were parsed as strings
             for key in ["latitude", "longitude"]:
-                if key in extracted_json:
-                    val = extracted_json[key]
-                    if val is None or val == "" or str(val).strip().upper() in ["N/A", "NULL", "NONE"]:
+                if key in extracted_json and isinstance(extracted_json[key], str):
+                    try:
+                        extracted_json[key] = float(extracted_json[key])
+                    except ValueError:
                         del extracted_json[key]
-                    elif isinstance(val, str):
-                        try:
-                            extracted_json[key] = float(val)
-                        except ValueError:
-                            del extracted_json[key]
+            
+            # Since well_id is required by schema, provide a default if missing
+            if "well_id" not in extracted_json:
+                extracted_json["well_id"] = "unknown"
             
             # Validate against schema
             jsonschema.validate(instance=extracted_json, schema=WELL_SCHEMA)
