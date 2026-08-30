@@ -1,5 +1,6 @@
 pdfplumber
 paddleocr
+paddlepaddle          # Required runtime dependency for paddleocr
 faiss-cpu
 sentence-transformers
 neo4j
@@ -9,10 +10,12 @@ fastapi
 uvicorn
 streamlit
 jsonschema
-pydantic
+pydantic>=2.0
 openai
 pandas
 numpy
 python-multipart
 python-dotenv
 pdf2image
+requests              # Used by app/streamlit_app.py
+joblib                # Used by ml/train_rf.py for model serialization

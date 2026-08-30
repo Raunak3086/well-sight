@@ -8,13 +8,17 @@ from dotenv import load_dotenv
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama").lower()
 
-client = OpenAI(
-    base_url=OLLAMA_BASE_URL,
-    api_key="ollama"
-)
+if LLM_PROVIDER == "openai":
+    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+    MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+else:  # default: ollama
+    client = OpenAI(
+        base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
+        api_key="ollama"
+    )
+    MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 
 # Load schema
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
@@ -37,7 +41,7 @@ def extract_structured_data(raw_text, max_retries=1):
     for attempt in range(max_retries + 1):
         try:
             response = client.chat.completions.create(
-                model=OLLAMA_MODEL,
+                model=MODEL,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}

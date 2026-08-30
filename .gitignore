@@ -1,4 +1,23 @@
+# Python
 __pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
 
+# Environment & secrets
 .env
+*.env
 
+# Data artifacts (large / generated files — not for version control)
+data/raw_uploads/
+data/structured/
+data/models/
+data/faiss_index.bin
+data/faiss_metadata.json
+data/ml_features.csv
+data/map.html
+
+# IDE
+.vscode/
+.idea/

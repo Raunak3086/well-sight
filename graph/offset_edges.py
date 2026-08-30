@@ -39,8 +39,9 @@ def compute_offset_edges(threshold_km=10.0):
                 w1 = wells[i]
                 w2 = wells[j]
                 
-                # Skip if coords are missing/invalid
-                if w1["lat"] == 0.0 or w2["lat"] == 0.0:
+                # -- FIX #5: guard against None coordinates (== 0.0 does not catch None) --
+                if not w1.get("lat") or not w1.get("lon") \
+                        or not w2.get("lat") or not w2.get("lon"):
                     continue
                     
                 dist = haversine(w1["lat"], w1["lon"], w2["lat"], w2["lon"])

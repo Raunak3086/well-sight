@@ -18,8 +18,13 @@ def load_well_to_graph(structured_data):
     """Loads a structured JSON record into Neo4j using Cypher MERGE statements."""
     try:
         driver = get_driver()
-        
+
         with driver.session() as session:
+            # -- FIX #7: use `or 0.0` so explicit null values fall back to 0.0 --
+            lat = structured_data.get("latitude") or 0.0
+            lon = structured_data.get("longitude") or 0.0
+            total_depth = structured_data.get("total_depth_m") or 0.0
+
             # Create/Merge Well Node
             well_query = """
             MERGE (w:Well {well_id: $well_id})
@@ -30,15 +35,15 @@ def load_well_to_graph(structured_data):
                 w.spud_date = $spud_date,
                 w.total_depth_m = $total_depth_m
             """
-            session.run(well_query, 
+            session.run(well_query,
                         well_id=structured_data.get("well_id"),
                         well_name=structured_data.get("well_name", ""),
                         field_name=structured_data.get("field_name", ""),
-                        lat=structured_data.get("latitude", 0.0),
-                        lon=structured_data.get("longitude", 0.0),
+                        lat=lat,
+                        lon=lon,
                         spud_date=structured_data.get("spud_date", ""),
-                        total_depth_m=structured_data.get("total_depth_m", 0.0))
-            
+                        total_depth_m=total_depth)
+
             # Formations
             for form in structured_data.get("formations", []):
                 form_query = """
@@ -55,18 +60,24 @@ def load_well_to_graph(structured_data):
                             lithology=form.get("lithology", ""),
                             top_depth_m=form.get("top_depth_m", 0.0),
                             base_depth_m=form.get("base_depth_m", 0.0))
-                
-            # Events
+
+            # -- FIX #6: use MERGE instead of CREATE to prevent duplicate Event nodes --
             for event in structured_data.get("drilling_events", []):
                 event_query = """
                 MATCH (w:Well {well_id: $well_id})
-                CREATE (e:Event {
-                    type: $type, 
-                    depth_m: $depth_m, 
-                    description: $description,
-                    mud_weight_ppg: $mud_weight_ppg,
-                    npt_hours: $npt_hours
+                MERGE (e:Event {
+                    well_id: $well_id,
+                    type: $type,
+                    depth_m: $depth_m
                 })
+                ON CREATE SET
+                    e.description = $description,
+                    e.mud_weight_ppg = $mud_weight_ppg,
+                    e.npt_hours = $npt_hours
+                ON MATCH SET
+                    e.description = $description,
+                    e.mud_weight_ppg = $mud_weight_ppg,
+                    e.npt_hours = $npt_hours
                 MERGE (w)-[:EXPERIENCED]->(e)
                 """
                 session.run(event_query,
@@ -76,7 +87,7 @@ def load_well_to_graph(structured_data):
                             description=event.get("description", ""),
                             mud_weight_ppg=event.get("mud_weight_ppg", 0.0),
                             npt_hours=event.get("npt_hours", 0.0))
-                
+
             # Equipment
             for eq in structured_data.get("equipment", []):
                 eq_query = """
@@ -87,15 +98,21 @@ def load_well_to_graph(structured_data):
                 session.run(eq_query,
                             well_id=structured_data.get("well_id"),
                             name=eq)
-                
+
             print(f"Successfully loaded well {structured_data.get('well_id')} into Neo4j.")
     except Exception as e:
         print(f"Error loading well {structured_data.get('well_id')} into Neo4j: {e}")
 
 def process_directory(directory="data/structured"):
-    """Loads all structured JSON files in a directory to Neo4j."""
+    """Loads all structured JSON files in a directory to Neo4j.
+    -- FIX #3: only process *_structured.json files, skip *_raw.json --
+    """
+    if not os.path.exists(directory):
+        print(f"Directory {directory} does not exist. Skipping.")
+        return
     for filename in os.listdir(directory):
-        if filename.endswith(".json"):
+        # Skip raw ingestion dumps — only load LLM-structured files
+        if filename.endswith("_structured.json"):
             filepath = os.path.join(directory, filename)
             with open(filepath, 'r') as f:
                 data = json.load(f)
