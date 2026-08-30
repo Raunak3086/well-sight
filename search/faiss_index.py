@@ -4,10 +4,10 @@ import faiss
 import numpy as np
 from .embed import get_embeddings, get_embedding
 
-# FIX #13: resolve all paths from BASE_DIR so they work from any working directory
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX_PATH    = os.path.join(BASE_DIR, "data", "faiss_index.bin")
 METADATA_PATH = os.path.join(BASE_DIR, "data", "faiss_metadata.json")
+
 
 class FAISSIndex:
     def __init__(self, dim=384):
@@ -22,18 +22,45 @@ class FAISSIndex:
         self.index.add(np.array(embeddings).astype('float32'))
         self.metadata.extend(metadatas)
 
-    def search(self, query, k=5):
+    def search(self, query, k=5, filter_well_ids=None):
+        """Semantic search over the FAISS index.
+
+        Args:
+            query:  Natural-language query string.
+            k:      Number of results to return.
+            filter_well_ids:  Optional set/list of well_id strings.
+                              When provided, only results whose well_id is in
+                              this set are returned (post-filtering).  We
+                              search with a wider net (k * 4) to compensate
+                              for filtered-out results.
+        """
         if self.index.ntotal == 0:
             return []
+
         query_emb = get_embedding(query)
-        distances, indices = self.index.search(np.array([query_emb]).astype('float32'), k)
+
+        # If filtering, search a wider set so we still get k results after filtering
+        search_k = min(k * 4, self.index.ntotal) if filter_well_ids else k
+        distances, indices = self.index.search(
+            np.array([query_emb]).astype('float32'), search_k)
+
         results = []
         for i, idx in enumerate(indices[0]):
-            if idx != -1 and idx < len(self.metadata):
-                results.append({
-                    "distance": float(distances[0][i]),
-                    "metadata": self.metadata[idx]
-                })
+            if idx == -1 or idx >= len(self.metadata):
+                continue
+            meta = self.metadata[idx]
+
+            # Apply well_id filter if provided
+            if filter_well_ids and meta.get("well_id") not in filter_well_ids:
+                continue
+
+            results.append({
+                "distance": float(distances[0][i]),
+                "metadata": meta
+            })
+            if len(results) >= k:
+                break
+
         return results
 
     def save(self):
@@ -53,11 +80,7 @@ class FAISSIndex:
 
 def build_index_from_structured(directory=None):
     """Extracts lessons_learned and event descriptions from structured data
-    and builds the FAISS vector index.
-
-    FIX #3:  only processes *_structured.json (not *_raw.json).
-    FIX #13: directory defaults to BASE_DIR/data/structured.
-    """
+    and builds the FAISS vector index."""
     if directory is None:
         directory = os.path.join(BASE_DIR, "data", "structured")
 
@@ -70,7 +93,6 @@ def build_index_from_structured(directory=None):
         return
 
     for filename in os.listdir(directory):
-        # FIX #3: skip raw ingestion dumps; only index LLM-structured files
         if filename.endswith("_structured.json"):
             filepath = os.path.join(directory, filename)
             with open(filepath, 'r') as f:
