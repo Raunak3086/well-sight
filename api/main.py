@@ -5,17 +5,19 @@ import asyncio
 import json as json_module
 import os
 import shutil
+from pathlib import Path
+from uuid import uuid4
 from typing import List, Optional
 import pandas as pd
 
 # Import our modules
 from ingestion.router import process_document
 from extraction.llm_extract import process_raw_json
-from graph.loader import load_well_to_graph, ensure_indexes
+from graph.loader import load_well_to_graph
 from graph.offset_edges import compute_offset_edges
 from search.faiss_index import FAISSIndex, build_index_from_structured
 from geo.map_view import (generate_offset_map, get_nearby_well_ids,
-                          compute_offset_stats)
+                          compute_offset_stats, validate_location)
 from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
 from ml.build_features import build_feature_table
 from ml.ensemble import predict_ensemble
@@ -25,9 +27,12 @@ from utils.llm_client import client, MODEL
 from realtime.simulator import DrillingSimulator
 from realtime.alert_engine import AlertEngine
 from fastapi.middleware.cors import CORSMiddleware
+from api.job_store import JobStore
 import re
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".csv"}
 
 app = FastAPI(title="NWIS API")
 
@@ -40,17 +45,17 @@ app.add_middleware(
 )
 
 pipeline_status: dict[str, dict] = {}
+job_store = JobStore(os.environ.get("PIPELINE_STATUS_DB", os.path.join(BASE_DIR, "data", "pipeline_status.sqlite3")))
+
+
+def set_pipeline_status(doc_id: str, status: dict) -> None:
+    """Update cache and durable status together."""
+    persisted = job_store.set(doc_id, status)
+    pipeline_status[doc_id] = persisted
 
 # Initialize search index (graceful cold-start)
 search_index = FAISSIndex()
 search_index.load()
-
-# Ensure Neo4j indexes on startup
-try:
-    ensure_indexes()
-except Exception:
-    pass  # Graceful if Neo4j not available yet
-
 
 # ── Pydantic models ─────────────────────────────────────────────────────────
 
@@ -97,41 +102,41 @@ class LocationQuery(BaseModel):
 def pipeline_task(file_path: str, doc_id: str):
     """Background task to run full ingestion pipeline on a new document."""
     print(f"[Pipeline] Starting for {file_path}")
-    pipeline_status[doc_id] = {"status": "processing", "stage": "Parsing Document", "progress": 0.1}
+    set_pipeline_status(doc_id, {"status": "processing", "stage": "Parsing Document", "progress": 0.1})
     structured_dir = os.path.join(BASE_DIR, "data", "structured")
 
     try:
         raw_res = process_document(file_path)
     except Exception as e:
         print(f"[Pipeline] FAILED at ingestion stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "stage": "Parsing Document", "error": f"Ingestion stage failed: {e}", "progress": 0.0}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "Parsing Document", "error": f"Ingestion stage failed: {e}", "progress": 0.0})
         return
     if not raw_res:
         print("[Pipeline] FAILED: process_document returned None.")
-        pipeline_status[doc_id] = {"status": "error", "stage": "Parsing Document", "error": "process_document returned None.", "progress": 0.0}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "Parsing Document", "error": "process_document returned None.", "progress": 0.0})
         return
 
     raw_path = os.path.join(
         BASE_DIR, "data", "structured", f"{raw_res['doc_id']}_raw.json")
 
-    pipeline_status[doc_id] = {"status": "extracting", "stage": "LLM Data Extraction", "progress": 0.3}
+    set_pipeline_status(doc_id, {"status": "extracting", "stage": "LLM Data Extraction", "progress": 0.3})
     try:
         struct_res = process_raw_json(raw_path, output_dir=structured_dir)
     except Exception as e:
         print(f"[Pipeline] FAILED at LLM extraction stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "stage": "LLM Data Extraction", "error": f"LLM extraction failed: {e}", "progress": 0.3}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "LLM Data Extraction", "error": f"LLM extraction failed: {e}", "progress": 0.3})
         return
     if not struct_res:
         print("[Pipeline] FAILED: LLM extraction returned None.")
-        pipeline_status[doc_id] = {"status": "error", "stage": "LLM Data Extraction", "error": "LLM extraction returned None.", "progress": 0.3}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "LLM Data Extraction", "error": "LLM extraction returned None.", "progress": 0.3})
         return
 
-    pipeline_status[doc_id] = {"status": "loading", "stage": "Loading to Graph DB", "progress": 0.5}
+    set_pipeline_status(doc_id, {"status": "loading", "stage": "Loading to Graph DB", "progress": 0.5})
     try:
         load_well_to_graph(struct_res)
     except Exception as e:
         print(f"[Pipeline] FAILED at graph loading stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "stage": "Loading to Graph DB", "error": f"Graph loading failed: {e}", "progress": 0.5}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "Loading to Graph DB", "error": f"Graph loading failed: {e}", "progress": 0.5})
         return
 
     try:
@@ -139,25 +144,25 @@ def pipeline_task(file_path: str, doc_id: str):
     except Exception as e:
         print(f"[Pipeline] FAILED at offset edges stage: {e}")
 
-    pipeline_status[doc_id] = {"status": "indexing", "stage": "Updating Vector Index", "progress": 0.7}
+    set_pipeline_status(doc_id, {"status": "indexing", "stage": "Updating Vector Index", "progress": 0.7})
     try:
         build_index_from_structured(directory=structured_dir)
         search_index.load()
     except Exception as e:
         print(f"[Pipeline] FAILED at FAISS index stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "stage": "Updating Vector Index", "error": f"FAISS indexing failed: {e}", "progress": 0.7}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "Updating Vector Index", "error": f"FAISS indexing failed: {e}", "progress": 0.7})
         return
 
-    pipeline_status[doc_id] = {"status": "training", "stage": "Training Risk Model", "progress": 0.9}
+    set_pipeline_status(doc_id, {"status": "training", "stage": "Training Risk Model", "progress": 0.9})
     try:
         build_feature_table()
         train_risk_model()
     except Exception as e:
         print(f"[Pipeline] FAILED at ML training stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9}
+        set_pipeline_status(doc_id, {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9})
         return
 
-    pipeline_status[doc_id] = {"status": "done", "stage": "Pipeline Complete", "progress": 1.0}
+    set_pipeline_status(doc_id, {"status": "done", "stage": "Pipeline Complete", "progress": 1.0})
     print(f"[Pipeline] Finished for {file_path}")
 
 
@@ -167,33 +172,78 @@ def pipeline_task(file_path: str, doc_id: str):
 def read_root():
     return {"status": "NWIS API is running. Please interact via the Streamlit frontend."}
 
+
+@app.get("/health")
+def health_check():
+    """Liveness endpoint that never requires Neo4j, LLM, or model files."""
+    return {"status": "ok", "service": "nwis-api"}
+
+
+@app.get("/ready")
+def readiness_check():
+    """Report optional dependencies without making startup depend on them."""
+    index_ready = bool(search_index.metadata) and search_index.index.ntotal > 0
+    return {
+        "status": "ready" if index_ready else "degraded",
+        "checks": {
+            "vector_index": "ready" if index_ready else "not_loaded",
+            "neo4j": "deferred_until_query",
+            "llm": "deferred_until_extraction_or_chat",
+        },
+    }
+
 @app.get("/pipeline_status/{doc_id}")
 def get_pipeline_status(doc_id: str):
-    if doc_id not in pipeline_status:
+    status = pipeline_status.get(doc_id) or job_store.get(doc_id)
+    if status is None:
         raise HTTPException(status_code=404, detail="Status not found for given document")
-    return pipeline_status[doc_id]
+    pipeline_status[doc_id] = status
+    return status
 
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks,
                           file: UploadFile = File(...)):
+    original_name = Path(file.filename or "").name
+    extension = Path(original_name).suffix.lower()
+    if not original_name or extension not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only PDF and CSV files are supported")
+
     uploads_dir = os.path.join(BASE_DIR, "data", "raw_uploads")
     os.makedirs(uploads_dir, exist_ok=True)
-    file_path = os.path.join(uploads_dir, file.filename)
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-        
-    doc_id = file.filename.replace('.pdf', '').replace('.csv', '')
-    pipeline_status[doc_id] = {"status": "pending", "stage": "Queued"}
+    doc_id = uuid4().hex
+    file_path = os.path.join(uploads_dir, f"{doc_id}{extension}")
+    bytes_written = 0
+    try:
+        with open(file_path, "wb") as buffer:
+            while chunk := await file.read(1024 * 1024):
+                bytes_written += len(chunk)
+                if bytes_written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail=f"File exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+                buffer.write(chunk)
+    except HTTPException:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
+    except Exception as exc:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise HTTPException(status_code=500, detail=f"Could not save upload: {exc}")
+
+    set_pipeline_status(doc_id, {"status": "pending", "stage": "Queued", "filename": original_name, "progress": 0.0})
     
     background_tasks.add_task(pipeline_task, file_path, doc_id)
     return {
-        "message": f"Document {file.filename} received and pipeline started in background.",
+        "message": f"Document {original_name} received and pipeline started in background.",
         "doc_id": doc_id
     }
 
 
 @app.get("/wells/nearby")
 def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
+    try:
+        validate_location(lat, lon, radius_km)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     m, wells = generate_offset_map(lat, lon, radius_km)
     return {"wells": wells, "map_html": m.get_root().render()}
 
@@ -216,6 +266,11 @@ def assess_location(req: LocationQuery):
     6. Identifies top risk factors contributing to the prediction
     7. Returns everything together
     """
+    try:
+        validate_location(req.lat, req.lon, req.radius_km)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
     # Step 1-2: generate map + get nearby wells
     m, nearby_wells = generate_offset_map(req.lat, req.lon, req.radius_km)
     map_html = m.get_root().render()
@@ -478,6 +533,10 @@ def chat_rag(req: RAGQuery):
     filter_ids = None
     scope_label = "all wells"
     if req.lat is not None and req.lon is not None and req.radius_km is not None:
+        try:
+            validate_location(req.lat, req.lon, req.radius_km)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
         filter_ids = get_nearby_well_ids(req.lat, req.lon, req.radius_km)
         scope_label = f"wells within {req.radius_km} km of ({req.lat}, {req.lon})"
         if not filter_ids:
@@ -500,8 +559,9 @@ def chat_rag(req: RAGQuery):
     sources = []
     for r in results:
         meta = r["metadata"]
-        context += f"--- START CONTEXT FROM WELL {meta['well_id']} ({meta['source_type']}) ---\n{meta['text']}\n--- END CONTEXT ---\n\n"
-        sources.append(meta['well_id'])
+        source_label = meta.get("source_label") or f"{meta.get('well_id', 'unknown')} ({meta.get('source_type', 'unknown')})"
+        context += f"--- START CONTEXT FROM {source_label} ---\n{meta.get('text', '')}\n--- END CONTEXT ---\n\n"
+        sources.append(source_label)
 
     system_prompt = ("You are a drilling expert assistant. "
                      "Answer the user's question based ONLY on the provided context.")
@@ -521,7 +581,7 @@ def chat_rag(req: RAGQuery):
 
     return {
         "answer":  answer,
-        "sources": list(set(sources)),
+        "sources": list(dict.fromkeys(sources)),
         "scope":   scope_label,
     }
 
@@ -753,7 +813,7 @@ def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0):
            top_depth_m: f.top_depth_m, base_depth_m: f.base_depth_m
          }) AS formations,
          collect(DISTINCT {
-           type: c.type, depth_m: c.set_depth_m, size_in: c.size_inches
+           type: c.casing_type, depth_m: c.setting_depth_m, size_in: c.size_inches
          }) AS casings
     RETURN w.well_id AS well_id, w.name AS name,
            w.lat AS lat, w.lon AS lon,
@@ -787,6 +847,8 @@ def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0):
                 wells.append(well_data)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Graph query failed: {e}")
+    finally:
+        driver.close()
 
     # Compute maximum depth for alignment
     max_depth = max((w.get("total_depth_m") or 0 for w in wells), default=3000)

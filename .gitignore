@@ -17,6 +17,7 @@ data/faiss_index.bin
 data/faiss_metadata.json
 data/ml_features.csv
 data/map.html
+data/pipeline_status.sqlite3
 
 # IDE
 .vscode/

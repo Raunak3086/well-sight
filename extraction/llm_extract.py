@@ -1,6 +1,7 @@
 import os
 import json
 import jsonschema
+import re
 from concurrent.futures import ThreadPoolExecutor
 from utils.llm_client import client, MODEL
 
@@ -116,6 +117,12 @@ def merge_extractions(results_list):
         return None
     
     merged = results_list[0].copy()
+    merged.pop("_source_pages", None)
+    extraction_sources = []
+    for result in results_list:
+        for source_page in result.pop("_source_pages", []):
+            if source_page not in extraction_sources:
+                extraction_sources.append(source_page)
     
     events_seen = set()
     merged_events = []
@@ -135,10 +142,11 @@ def merge_extractions(results_list):
             merged_formations.append(f)
     merged["formations"] = merged_formations
     
-    if isinstance(merged.get("lessons_learned"), list):
-        merged_lessons = list(merged.get("lessons_learned", []))
-    elif isinstance(merged.get("lessons_learned"), str) and merged.get("lessons_learned"):
-        merged_lessons = [merged["lessons_learned"]]
+    lesson_field = "lessons_learned_text"
+    if isinstance(merged.get(lesson_field), list):
+        merged_lessons = list(merged.get(lesson_field, []))
+    elif isinstance(merged.get(lesson_field), str) and merged.get(lesson_field):
+        merged_lessons = [merged[lesson_field]]
     else:
         merged_lessons = []
     
@@ -155,7 +163,7 @@ def merge_extractions(results_list):
                 formations_seen.add(key)
                 merged["formations"].append(f)
                 
-        lessons = res.get("lessons_learned")
+        lessons = res.get(lesson_field)
         if isinstance(lessons, list):
             for l in lessons:
                 if l not in merged_lessons:
@@ -163,12 +171,14 @@ def merge_extractions(results_list):
         elif isinstance(lessons, str) and lessons and lessons not in merged_lessons:
             merged_lessons.append(lessons)
             
-        for field in ["well_id", "name", "latitude", "longitude"]:
+        for field in ["well_id", "well_name", "field_name", "latitude", "longitude"]:
             if not merged.get(field) and res.get(field):
                 merged[field] = res[field]
 
     if merged_lessons:
-        merged["lessons_learned"] = merged_lessons
+        merged[lesson_field] = "\n".join(merged_lessons)
+    if extraction_sources:
+        merged["extraction_sources"] = extraction_sources
         
     return merged
 
@@ -183,17 +193,23 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     # For a hackathon, we might just take the first few pages for metadata
     # and all pages for events/lessons.
     full_text = ""
+    page_offsets = []
     for page in doc_data['pages']:
+        page_start = len(full_text)
         full_text += f"\n--- Page {page['page_num']} ---\n"
         full_text += page['raw_text']
         # also include table text roughly
         for table in page['tables']:
             for row in table:
                 full_text += " | ".join(str(cell) if cell else "" for cell in row) + "\n"
+        page_offsets.append((page_start, len(full_text), page['page_num']))
                 
     print(f"Extracting structured data for {doc_id} in chunks...")
-    chunk_size = 12000
-    overlap = 500
+    chunk_size = int(os.environ.get("LLM_CHUNK_SIZE", "12000"))
+    overlap = int(os.environ.get("LLM_CHUNK_OVERLAP", "500"))
+    max_workers = max(1, int(os.environ.get("LLM_MAX_WORKERS", "3")))
+    if chunk_size <= overlap:
+        raise ValueError("LLM_CHUNK_SIZE must be greater than LLM_CHUNK_OVERLAP")
     results_list = []
     
     if len(full_text) == 0:
@@ -204,7 +220,8 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     i = 0
     while i < len(full_text):
         chunk = full_text[i:i + chunk_size]
-        chunks.append(chunk)
+        source_pages = [page for start, end, page in page_offsets if start < i + len(chunk) and end > i]
+        chunks.append((chunk, source_pages))
         if i + chunk_size >= len(full_text):
             break
         i += (chunk_size - overlap)
@@ -212,10 +229,11 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     print(f"[Pipeline] Found {len(chunks)} chunks. Extracting concurrently...")
     
     # Process chunks in parallel using up to 10 workers (API concurrent limit)
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = executor.map(extract_structured_data, chunks)
-        for res in futures:
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = executor.map(lambda item: extract_structured_data(item[0]), chunks)
+        for res, (_, source_pages) in zip(futures, chunks):
             if res:
+                res["_source_pages"] = source_pages
                 results_list.append(res)
             
     structured_data = merge_extractions(results_list)
@@ -227,6 +245,8 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
         # Add the doc_id to the structured data if not present
         if "well_id" not in structured_data or not structured_data["well_id"]:
             structured_data["well_id"] = doc_id
+        if doc_data.get("source_filename"):
+            structured_data["source_filename"] = doc_data["source_filename"]
             
         with open(out_path, 'w', encoding='utf-8') as f:
             json.dump(structured_data, f, indent=2)

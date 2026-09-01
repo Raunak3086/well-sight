@@ -24,16 +24,21 @@ def compute_offset_edges(threshold_km=10.0):
     Fetches all wells from Neo4j, computes distances between them, 
     and creates OFFSET_OF edges for wells within threshold_km.
     """
+    if threshold_km <= 0:
+        raise ValueError("threshold_km must be greater than zero")
     driver = get_driver()
     
     threshold_m = threshold_km * 1000.0
     
-    with driver.session() as session:
-        query = """
+    try:
+        with driver.session() as session:
+            query = """
         MATCH (w1:Well), (w2:Well)
         WHERE w1.well_id < w2.well_id
           AND w1.lat IS NOT NULL AND w1.lon IS NOT NULL
           AND w2.lat IS NOT NULL AND w2.lon IS NOT NULL
+          AND w1.lat >= -90 AND w1.lat <= 90 AND w2.lat >= -90 AND w2.lat <= 90
+          AND w1.lon >= -180 AND w1.lon <= 180 AND w2.lon >= -180 AND w2.lon <= 180
         WITH w1, w2, 
              point.distance(
                point({latitude: w1.lat, longitude: w1.lon}),
@@ -44,8 +49,10 @@ def compute_offset_edges(threshold_km=10.0):
         MERGE (w2)-[r2:OFFSET_OF]->(w1) SET r2.distance_km = dist_m / 1000.0
         RETURN count(r1) AS edges_created
         """
-        result = session.run(query, threshold_m=threshold_m)
-        record = result.single()
-        edges_created = (record["edges_created"] * 2) if record else 0
+            result = session.run(query, threshold_m=threshold_m)
+            record = result.single()
+            edges_created = (record["edges_created"] * 2) if record else 0
+    finally:
+        driver.close()
                     
     print(f"Computed offset edges. Created {edges_created} relationships (threshold = {threshold_km}km).")

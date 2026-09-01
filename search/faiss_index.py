@@ -3,6 +3,7 @@ import json
 import faiss
 import numpy as np
 from .embed import get_embeddings, get_embedding
+import re
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX_PATH    = os.path.join(BASE_DIR, "data", "faiss_index.bin")
@@ -19,6 +20,8 @@ class FAISSIndex:
         if not texts:
             return
         embeddings = get_embeddings(texts)
+        if len(embeddings) != len(texts) or (len(embeddings) and len(embeddings[0]) != self.dim):
+            raise ValueError(f"Embedding dimension mismatch; expected {self.dim}")
         self.index.add(np.array(embeddings).astype('float32'))
         self.metadata.extend(metadatas)
 
@@ -37,7 +40,10 @@ class FAISSIndex:
         if self.index.ntotal == 0:
             return []
 
-        query_emb = get_embedding(query)
+        try:
+            query_emb = get_embedding(query)
+        except RuntimeError:
+            return self.keyword_search(query, k=k, filter_well_ids=filter_well_ids)
         query_emb_np = np.array([query_emb]).astype('float32')
         
         search_k = min(k * 4, self.index.ntotal) if filter_well_ids else k
@@ -69,18 +75,44 @@ class FAISSIndex:
             
         return results
 
+    def keyword_search(self, query, k=5, filter_well_ids=None):
+        """Dependency-free fallback ranked by token overlap."""
+        query_tokens = set(re.findall(r"[a-z0-9]+", query.casefold()))
+        ranked = []
+        for meta in self.metadata:
+            if filter_well_ids and meta.get("well_id") not in filter_well_ids:
+                continue
+            text_tokens = set(re.findall(r"[a-z0-9]+", str(meta.get("text", "")).casefold()))
+            overlap = len(query_tokens & text_tokens) / len(query_tokens | text_tokens) if query_tokens and text_tokens else 0.0
+            if overlap > 0:
+                ranked.append({"distance": round(1.0 - overlap, 6), "metadata": meta})
+        return sorted(ranked, key=lambda item: item["distance"])[:k]
+
     def save(self):
         os.makedirs(os.path.dirname(INDEX_PATH), exist_ok=True)
-        faiss.write_index(self.index, INDEX_PATH)
-        with open(METADATA_PATH, 'w') as f:
+        index_tmp = INDEX_PATH + ".tmp"
+        metadata_tmp = METADATA_PATH + ".tmp"
+        faiss.write_index(self.index, index_tmp)
+        with open(metadata_tmp, 'w', encoding='utf-8') as f:
             json.dump(self.metadata, f)
+        os.replace(index_tmp, INDEX_PATH)
+        os.replace(metadata_tmp, METADATA_PATH)
 
     def load(self):
         if os.path.exists(INDEX_PATH) and os.path.exists(METADATA_PATH):
-            self.index = faiss.read_index(INDEX_PATH)
-            with open(METADATA_PATH, 'r') as f:
-                self.metadata = json.load(f)
-            return True
+            try:
+                loaded_index = faiss.read_index(INDEX_PATH)
+                with open(METADATA_PATH, 'r', encoding='utf-8') as f:
+                    metadata = json.load(f)
+                if loaded_index.d != self.dim or loaded_index.ntotal != len(metadata):
+                    raise ValueError("FAISS index and metadata are inconsistent")
+                self.index = loaded_index
+                self.metadata = metadata
+                return True
+            except Exception as exc:
+                print(f"Warning: Could not load FAISS index: {exc}")
+                self.index = faiss.IndexFlatL2(self.dim)
+                self.metadata = []
         return False
 
 
@@ -98,28 +130,40 @@ def build_index_from_structured(directory=None):
         print(f"Directory {directory} does not exist.")
         return
 
-    for filename in os.listdir(directory):
+    for filename in sorted(os.listdir(directory)):
         if filename.endswith("_structured.json"):
             filepath = os.path.join(directory, filename)
-            with open(filepath, 'r') as f:
-                data = json.load(f)
+            try:
+                with open(filepath, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"Warning: skipping invalid structured file {filename}: {exc}")
+                continue
 
             well_id = data.get("well_id")
+            source_file = data.get("source_filename", filename.removesuffix("_structured.json"))
+            source_pages = data.get("extraction_sources", [])
+            page_label = ", ".join(str(page) for page in source_pages) if source_pages else "unknown"
             lessons = data.get("lessons_learned_text")
 
             if lessons:
                 texts.append(lessons)
                 metadatas.append({"well_id": well_id, "text": lessons,
-                                   "source_type": "lessons_learned"})
+                                   "source_type": "lessons_learned",
+                                   "source_file": source_file, "source_pages": source_pages,
+                                   "source_label": f"{well_id} — {source_file}, page(s) {page_label}"})
 
             for event in data.get("drilling_events", []):
                 desc = event.get("description")
                 if desc:
                     texts.append(desc)
                     metadatas.append({"well_id": well_id, "text": desc,
-                                       "source_type": f"event_{event.get('event_type')}"})
+                                       "source_type": f"event_{event.get('event_type')}",
+                                       "source_file": source_file, "source_pages": source_pages,
+                                       "source_label": f"{well_id} — {source_file}, page(s) {page_label}"})
 
     print(f"Adding {len(texts)} chunks to FAISS index...")
     index.add_texts(texts, metadatas)
     index.save()
     print("FAISS index saved successfully.")
+    return len(texts)

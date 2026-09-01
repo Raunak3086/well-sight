@@ -1,5 +1,4 @@
 import os
-from paddleocr import PaddleOCR
 import tempfile
 
 # Initialize PaddleOCR (downloads models on first run)
@@ -10,6 +9,7 @@ ocr = None
 def get_ocr_instance():
     global ocr
     if ocr is None:
+        from paddleocr import PaddleOCR
         ocr = PaddleOCR(use_angle_cls=True, lang='en', show_log=False)
     return ocr
 
@@ -18,9 +18,7 @@ def extract_ocr_data(pdf_path):
     try:
         from pdf2image import convert_from_path
     except ImportError:
-        print("Please install pdf2image: pip install pdf2image")
-        print("You also need poppler installed on your system.")
-        return []
+        raise RuntimeError("OCR requires pdf2image and a Poppler installation")
 
     ocr_instance = get_ocr_instance()
     extracted_data = []
@@ -57,6 +55,6 @@ def extract_ocr_data(pdf_path):
             })
             
     except Exception as e:
-        print(f"Error during OCR extraction: {e}")
-        
+        raise RuntimeError(f"OCR extraction failed for {pdf_path}: {e}") from e
+
     return extracted_data

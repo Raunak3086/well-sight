@@ -11,8 +11,27 @@ NEO4J_URI = os.environ.get("NEO4J_URI", "bolt://localhost:7687")
 NEO4J_USER = os.environ.get("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "password")
 
+
+def _number(value, default=None):
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _coordinate(value, minimum, maximum):
+    value = _number(value)
+    return value if value is not None and minimum <= value <= maximum else None
+
 def get_driver():
-    return GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
+    timeout = float(os.environ.get("NEO4J_CONNECTION_TIMEOUT", "5"))
+    return GraphDatabase.driver(
+        NEO4J_URI,
+        auth=(NEO4J_USER, NEO4J_PASSWORD),
+        connection_timeout=timeout,
+    )
 
 
 def ensure_indexes():
@@ -30,20 +49,26 @@ def ensure_indexes():
             for q in index_queries:
                 session.run(q)
         print("Neo4j indexes ensured.")
+        return True
     except Exception as e:
         print(f"Warning: Could not create indexes: {e}")
+        return False
+    finally:
+        driver.close()
 
 
 def load_well_to_graph(structured_data):
     """Loads a structured JSON record into Neo4j using Cypher MERGE statements."""
+    driver = None
     try:
         driver = get_driver()
 
         with driver.session() as session:
-            # -- FIX #7: use `or 0.0` so explicit null values fall back to 0.0 --
-            lat = structured_data.get("latitude") or 0.0
-            lon = structured_data.get("longitude") or 0.0
-            total_depth = structured_data.get("total_depth_m") or 0.0
+            # Missing coordinates must remain missing; (0, 0) is not a valid
+            # fallback because it creates a false offset location.
+            lat = _coordinate(structured_data.get("latitude"), -90, 90)
+            lon = _coordinate(structured_data.get("longitude"), -180, 180)
+            total_depth = _number(structured_data.get("total_depth_m"), 0.0)
 
             # Create/Merge Well Node — now includes new schema fields
             well_query = """
@@ -69,8 +94,8 @@ def load_well_to_graph(structured_data):
                         total_depth_m=total_depth,
                         wellbore_trajectory=structured_data.get("wellbore_trajectory", ""),
                         rig_type=structured_data.get("rig_type", ""),
-                        pore_pressure_ppg=structured_data.get("pore_pressure_ppg") or 0.0,
-                        fracture_gradient_ppg=structured_data.get("fracture_gradient_ppg") or 0.0)
+                        pore_pressure_ppg=_number(structured_data.get("pore_pressure_ppg"), 0.0),
+                        fracture_gradient_ppg=_number(structured_data.get("fracture_gradient_ppg"), 0.0))
 
             # Formations
             for form in structured_data.get("formations", []):
@@ -86,8 +111,8 @@ def load_well_to_graph(structured_data):
                             well_id=structured_data.get("well_id"),
                             name=form.get("name", "Unknown"),
                             lithology=form.get("lithology", ""),
-                            top_depth_m=form.get("top_depth_m", 0.0),
-                            base_depth_m=form.get("base_depth_m", 0.0))
+                            top_depth_m=_number(form.get("top_depth_m"), 0.0),
+                            base_depth_m=_number(form.get("base_depth_m"), 0.0))
 
             # -- FIX #6: use MERGE instead of CREATE to prevent duplicate Event nodes --
             for event in structured_data.get("drilling_events", []):
@@ -113,10 +138,10 @@ def load_well_to_graph(structured_data):
                 session.run(event_query,
                             well_id=structured_data.get("well_id"),
                             type=event.get("event_type", "other"),
-                            depth_m=event.get("depth_m", 0.0),
+                            depth_m=_number(event.get("depth_m"), 0.0),
                             description=event.get("description", ""),
-                            mud_weight_ppg=event.get("mud_weight_ppg", 0.0),
-                            npt_hours=event.get("npt_hours", 0.0),
+                            mud_weight_ppg=_number(event.get("mud_weight_ppg"), 0.0),
+                            npt_hours=_number(event.get("npt_hours"), 0.0),
                             severity=event.get("severity", ""))
 
             # Casing program — new schema field
@@ -134,8 +159,8 @@ def load_well_to_graph(structured_data):
                 session.run(casing_query,
                             well_id=structured_data.get("well_id"),
                             casing_type=casing.get("casing_type", "unknown"),
-                            setting_depth_m=casing.get("setting_depth_m", 0.0),
-                            size_inches=casing.get("size_inches", 0.0))
+                            setting_depth_m=_number(casing.get("setting_depth_m"), 0.0),
+                            size_inches=_number(casing.get("size_inches"), 0.0))
 
             # Equipment
             for eq in structured_data.get("equipment", []):
@@ -151,6 +176,10 @@ def load_well_to_graph(structured_data):
             print(f"Successfully loaded well {structured_data.get('well_id')} into Neo4j.")
     except Exception as e:
         print(f"Error loading well {structured_data.get('well_id')} into Neo4j: {e}")
+        raise
+    finally:
+        if driver is not None:
+            driver.close()
 
 def process_directory(directory="data/structured"):
     """Loads all structured JSON files in a directory to Neo4j.

@@ -1,6 +1,5 @@
 import os
 import datetime
-import jwt
 from fastapi import HTTPException, Security, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import logging
@@ -20,6 +19,10 @@ USERS = {
 security = HTTPBearer()
 
 def create_token(username: str, role: str) -> str:
+    try:
+        import jwt
+    except ImportError as exc:
+        raise RuntimeError("JWT authentication requires the pyjwt package") from exc
     payload = {
         "sub": username,
         "role": role,
@@ -29,6 +32,10 @@ def create_token(username: str, role: str) -> str:
     return token
 
 def verify_token(token: str) -> dict:
+    try:
+        import jwt
+    except ImportError as exc:
+        raise RuntimeError("JWT authentication requires the pyjwt package") from exc
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         return payload

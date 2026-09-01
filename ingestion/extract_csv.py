@@ -14,9 +14,14 @@ def extract_csv_data(csv_path, chunk_size=CHUNK_SIZE):
     Rows are batched into chunks of `chunk_size` rows per page. A summary page
     (column names, dtypes, row count, and numeric statistics) is prepended.
     """
+    if chunk_size < 1:
+        raise ValueError("chunk_size must be at least 1")
     extracted_data = []
     try:
-        df = pd.read_csv(csv_path)
+        try:
+            df = pd.read_csv(csv_path, encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            df = pd.read_csv(csv_path, encoding="latin-1")
 
         # ── Summary page ─────────────────────────────────────────────────────
         summary_lines = [
@@ -32,8 +37,10 @@ def extract_csv_data(csv_path, chunk_size=CHUNK_SIZE):
         extracted_data.append({
             "page_num": 0,
             "raw_text": "\n".join(summary_lines),
-            "tables": [],
-            "source": "csv_summary",
+                "tables": [],
+                "source": "csv_summary",
+                "row_start": None,
+                "row_end": None,
         })
 
         # ── Row chunks ───────────────────────────────────────────────────────
@@ -47,9 +54,11 @@ def extract_csv_data(csv_path, chunk_size=CHUNK_SIZE):
                 "raw_text": text,
                 "tables": [],
                 "source": "csv",
+                "row_start": chunk_idx * chunk_size + 2,
+                "row_end": chunk_idx * chunk_size + len(chunk) + 1,
             })
 
     except Exception as e:
-        print(f"Error during CSV extraction: {e}")
+        raise RuntimeError(f"CSV extraction failed for {csv_path}: {e}") from e
 
     return extracted_data

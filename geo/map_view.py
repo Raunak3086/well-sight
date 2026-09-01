@@ -6,6 +6,15 @@ from graph.offset_edges import haversine
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def validate_location(target_lat, target_lon, radius_km):
+    if not (-90 <= target_lat <= 90):
+        raise ValueError("Latitude must be between -90 and 90")
+    if not (-180 <= target_lon <= 180):
+        raise ValueError("Longitude must be between -180 and 180")
+    if not (0 < radius_km <= 1000):
+        raise ValueError("radius_km must be greater than 0 and no more than 1000")
+
+
 def _fetch_wells_with_events():
     """Fetches all wells and their event types, mud weights, and formations
     from Neo4j for enriched offset statistics."""
@@ -46,11 +55,14 @@ def _fetch_wells_with_events():
                 wells.append(r.data())
     except Exception as e:
         print(f"Warning: Could not fetch wells from Neo4j: {e}")
+    finally:
+        driver.close()
     return wells
 
 
 def _fetch_nearby_wells_with_events(target_lat, target_lon, radius_km):
     """Fetches nearby wells directly using Neo4j spatial search."""
+    validate_location(target_lat, target_lon, radius_km)
     driver = get_driver()
     radius_m = radius_km * 1000.0
     query = """
@@ -92,6 +104,8 @@ def _fetch_nearby_wells_with_events(target_lat, target_lon, radius_km):
                 wells.append(r.data())
     except Exception as e:
         print(f"Warning: Could not fetch nearby wells from Neo4j: {e}")
+    finally:
+        driver.close()
     return wells
 
 
@@ -102,7 +116,8 @@ def _filter_by_radius(wells, target_lat, target_lon, radius_km):
         if w.get("lat") is not None and w.get("lon") is not None:
             dist = haversine(target_lat, target_lon, w["lat"], w["lon"])
             w["distance"] = round(dist, 2)
-            nearby.append(w)
+            if dist <= radius_km:
+                nearby.append(w)
     nearby.sort(key=lambda w: w["distance"])
     return nearby
 
@@ -250,6 +265,7 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
     Colors markers based on past events with enriched popup tooltips.
     Returns (folium.Map, nearby_wells_list).
     """
+    validate_location(target_lat, target_lon, radius_km)
     if output_html is None:
         output_html = os.path.join(BASE_DIR, "data", "map.html")
 
@@ -303,7 +319,9 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
             color=color, fill=True, fillColor=color
         ).add_to(m)
 
-    os.makedirs(os.path.dirname(output_html), exist_ok=True)
+    output_dir = os.path.dirname(output_html)
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
     m.save(output_html)
 
     return m, nearby_wells

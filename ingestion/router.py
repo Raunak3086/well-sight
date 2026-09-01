@@ -1,6 +1,7 @@
 import os
 import json
 import pdfplumber
+from pathlib import Path
 from .extract_pdf import extract_pdf_data
 from .extract_ocr import extract_ocr_data
 from .extract_csv import extract_csv_data
@@ -10,9 +11,14 @@ def process_document(file_path, output_dir="data/structured"):
     Routes a document to either CSV, digital extraction, or OCR based on extension and text density.
     Saves the output as a JSON file.
     """
-    doc_id = os.path.basename(file_path).replace('.pdf', '').replace('.csv', '')
+    path = Path(file_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Document not found: {file_path}")
+    if path.suffix.lower() not in {".pdf", ".csv"}:
+        raise ValueError(f"Unsupported document type: {path.suffix or '<none>'}")
+    doc_id = path.stem
     
-    if file_path.lower().endswith('.csv'):
+    if path.suffix.lower() == '.csv':
         print(f"Routing '{doc_id}' to CSV Extractor")
         pages_data = extract_csv_data(file_path)
     else:
@@ -34,11 +40,14 @@ def process_document(file_path, output_dir="data/structured"):
                     print(f"Document '{doc_id}' has no pages.")
                     return None
         except Exception as e:
-            print(f"Failed to process {file_path}: {e}")
-            return None
+            raise RuntimeError(f"Failed to process {file_path}: {e}") from e
+
+    if not pages_data:
+        raise RuntimeError(f"No extractable content found in {path.name}")
 
     result = {
         "doc_id": doc_id,
+        "source_filename": path.name,
         "pages": pages_data
     }
     
