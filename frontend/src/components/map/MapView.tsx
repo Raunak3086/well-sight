@@ -1,10 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { MapContainer, TileLayer, Circle, CircleMarker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { NearbyWell } from '@/lib/types';
-import { MapPin, Target } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { MapLegend } from './MapLegend';
 
 // Fix Leaflet's default icon issue
@@ -53,7 +51,9 @@ export default function MapView({ center, wells, radius, onWellClick, selectedWe
         attributionControl={false}
       >
         <TileLayer
-          url={`https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?api_key=${process.env.NEXT_PUBLIC_MAP_API_KEY || ''}`}
+          // CARTO Positron's public raster tiles do not need an API key. Sending
+          // an empty `api_key` parameter makes CARTO reject the tile request.
+          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
         />
         
