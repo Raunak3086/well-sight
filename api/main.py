@@ -97,41 +97,41 @@ class LocationQuery(BaseModel):
 def pipeline_task(file_path: str, doc_id: str):
     """Background task to run full ingestion pipeline on a new document."""
     print(f"[Pipeline] Starting for {file_path}")
-    pipeline_status[doc_id] = {"status": "processing", "stage": "Parsing Document"}
+    pipeline_status[doc_id] = {"status": "processing", "stage": "Parsing Document", "progress": 0.1}
     structured_dir = os.path.join(BASE_DIR, "data", "structured")
 
     try:
         raw_res = process_document(file_path)
     except Exception as e:
         print(f"[Pipeline] FAILED at ingestion stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "error": f"Ingestion stage failed: {e}"}
+        pipeline_status[doc_id] = {"status": "error", "stage": "Parsing Document", "error": f"Ingestion stage failed: {e}", "progress": 0.0}
         return
     if not raw_res:
         print("[Pipeline] FAILED: process_document returned None.")
-        pipeline_status[doc_id] = {"status": "error", "error": "process_document returned None."}
+        pipeline_status[doc_id] = {"status": "error", "stage": "Parsing Document", "error": "process_document returned None.", "progress": 0.0}
         return
 
     raw_path = os.path.join(
         BASE_DIR, "data", "structured", f"{raw_res['doc_id']}_raw.json")
 
-    pipeline_status[doc_id] = {"status": "extracting", "stage": "LLM Data Extraction"}
+    pipeline_status[doc_id] = {"status": "extracting", "stage": "LLM Data Extraction", "progress": 0.3}
     try:
         struct_res = process_raw_json(raw_path, output_dir=structured_dir)
     except Exception as e:
         print(f"[Pipeline] FAILED at LLM extraction stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "error": f"LLM extraction failed: {e}"}
+        pipeline_status[doc_id] = {"status": "error", "stage": "LLM Data Extraction", "error": f"LLM extraction failed: {e}", "progress": 0.3}
         return
     if not struct_res:
         print("[Pipeline] FAILED: LLM extraction returned None.")
-        pipeline_status[doc_id] = {"status": "error", "error": "LLM extraction returned None."}
+        pipeline_status[doc_id] = {"status": "error", "stage": "LLM Data Extraction", "error": "LLM extraction returned None.", "progress": 0.3}
         return
 
-    pipeline_status[doc_id] = {"status": "loading", "stage": "Loading to Graph DB"}
+    pipeline_status[doc_id] = {"status": "loading", "stage": "Loading to Graph DB", "progress": 0.5}
     try:
         load_well_to_graph(struct_res)
     except Exception as e:
         print(f"[Pipeline] FAILED at graph loading stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "error": f"Graph loading failed: {e}"}
+        pipeline_status[doc_id] = {"status": "error", "stage": "Loading to Graph DB", "error": f"Graph loading failed: {e}", "progress": 0.5}
         return
 
     try:
@@ -139,25 +139,25 @@ def pipeline_task(file_path: str, doc_id: str):
     except Exception as e:
         print(f"[Pipeline] FAILED at offset edges stage: {e}")
 
-    pipeline_status[doc_id] = {"status": "indexing", "stage": "Updating Vector Index"}
+    pipeline_status[doc_id] = {"status": "indexing", "stage": "Updating Vector Index", "progress": 0.7}
     try:
         build_index_from_structured(directory=structured_dir)
         search_index.load()
     except Exception as e:
         print(f"[Pipeline] FAILED at FAISS index stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "error": f"FAISS indexing failed: {e}"}
+        pipeline_status[doc_id] = {"status": "error", "stage": "Updating Vector Index", "error": f"FAISS indexing failed: {e}", "progress": 0.7}
         return
 
-    pipeline_status[doc_id] = {"status": "training", "stage": "Training Risk Model"}
+    pipeline_status[doc_id] = {"status": "training", "stage": "Training Risk Model", "progress": 0.9}
     try:
         build_feature_table()
         train_risk_model()
     except Exception as e:
         print(f"[Pipeline] FAILED at ML training stage: {e}")
-        pipeline_status[doc_id] = {"status": "error", "error": f"ML training failed: {e}"}
+        pipeline_status[doc_id] = {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9}
         return
 
-    pipeline_status[doc_id] = {"status": "done", "stage": "Pipeline Complete"}
+    pipeline_status[doc_id] = {"status": "done", "stage": "Pipeline Complete", "progress": 1.0}
     print(f"[Pipeline] Finished for {file_path}")
 
 

@@ -176,4 +176,6 @@ export interface PipelineStatus {
   status: string;
   stage?: string;
   message?: string;
+  error?: string;
+  progress?: number;
 }

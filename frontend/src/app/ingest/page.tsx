@@ -37,7 +37,7 @@ export default function IngestPage() {
     setDocs(prev => [newDoc, ...prev])
 
     try {
-      const res = await ingestDocument(file as any)
+      const res = await ingestDocument(file)
       
       setDocs(prev => prev.map(d => d.id === docId ? { ...d, id: res.doc_id || docId, stage: 'Extracting' } : d))
       
@@ -49,24 +49,47 @@ export default function IngestPage() {
   }
 
   const pollStatus = (id: string) => {
+    let pollCount = 0
+    let errorCount = 0
+    const MAX_POLLS = 60  // 60 polls × 3s = 3 minutes max
+    const MAX_ERRORS = 3
+
     const interval = setInterval(async () => {
+      pollCount++
+
+      if (pollCount > MAX_POLLS) {
+        setDocs(prev => prev.map(d => d.id === id ? { ...d, stage: 'Failed', error: 'Pipeline timed out' } : d))
+        clearInterval(interval)
+        return
+      }
+
       try {
         const res = await getPipelineStatus(id)
-        if (res.status === 'completed') {
+        errorCount = 0  // reset on success
+
+        if (res.status === 'done') {
           setDocs(prev => prev.map(d => d.id === id ? { ...d, stage: 'Done' } : d))
           clearInterval(interval)
-        } else if (res.status === 'failed') {
-          setDocs(prev => prev.map(d => d.id === id ? { ...d, stage: 'Failed', error: 'Pipeline failed' } : d))
+        } else if (res.status === 'error') {
+          setDocs(prev => prev.map(d => d.id === id ? { ...d, stage: 'Failed', error: res.error || 'Pipeline failed' } : d))
           clearInterval(interval)
         } else {
+          // Map backend stage string to frontend PipelineStage
           let stage: PipelineStage = 'Extracting'
-          if (res.progress > 0.8) stage = 'Training ML'
-          else if (res.progress > 0.6) stage = 'Building Index'
-          else if (res.progress > 0.4) stage = 'Loading Graph'
-          
+          const backendStage = (res.stage || '').toLowerCase()
+          if (backendStage.includes('training') || backendStage.includes('ml')) stage = 'Training ML'
+          else if (backendStage.includes('index') || backendStage.includes('vector')) stage = 'Building Index'
+          else if (backendStage.includes('graph') || backendStage.includes('loading')) stage = 'Loading Graph'
+          else if (backendStage.includes('extract') || backendStage.includes('llm')) stage = 'Extracting'
+
           setDocs(prev => prev.map(d => d.id === id ? { ...d, stage } : d))
         }
       } catch (e) {
+        errorCount++
+        if (errorCount >= MAX_ERRORS) {
+          setDocs(prev => prev.map(d => d.id === id ? { ...d, stage: 'Failed', error: 'Lost connection to pipeline' } : d))
+          clearInterval(interval)
+        }
       }
     }, 3000)
   }
