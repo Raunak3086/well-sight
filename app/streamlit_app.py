@@ -101,7 +101,7 @@ with tab1:
                         payload["num_casing_strings"] = casing_strings
 
                     res = requests.post(f"{API_URL}/assess_location",
-                                        json=payload)
+                                        json=payload, timeout=30)
                     res.raise_for_status()
                     data = res.json()
 
@@ -197,7 +197,7 @@ with tab1:
                     # ── Feature importances chart ────────────────────────
                     try:
                         fi_res = requests.get(
-                            f"{API_URL}/model/feature_importances")
+                            f"{API_URL}/model/feature_importances", timeout=15)
                         fi_res.raise_for_status()
                         fi = pd.DataFrame(fi_res.json())
                         st.subheader("📈 Feature Importance (Top 10)")
@@ -223,6 +223,8 @@ with tab1:
                         st.dataframe(df, use_container_width=True,
                                      hide_index=True)
 
+                except requests.exceptions.Timeout:
+                    st.error("API request timed out. Please try again later.")
                 except requests.HTTPError as e:
                     detail = ""
                     try:
@@ -269,7 +271,7 @@ with tab2:
                         payload["lon"]       = st.session_state.loc_lon
                         payload["radius_km"] = st.session_state.loc_radius
 
-                    res = requests.post(f"{API_URL}/chat", json=payload)
+                    res = requests.post(f"{API_URL}/chat", json=payload, timeout=30)
                     res.raise_for_status()
                     data = res.json()
 
@@ -282,6 +284,8 @@ with tab2:
                     if scope:
                         st.caption(f"Search scope: {scope}")
 
+                except requests.exceptions.Timeout:
+                    st.error("API request timed out. Please try again later.")
                 except requests.HTTPError as e:
                     detail = ""
                     try:
@@ -309,9 +313,11 @@ with tab3:
                             else "application/pdf")
                     files = {"file": (uploaded_file.name,
                                       uploaded_file.getvalue(), mime)}
-                    res = requests.post(f"{API_URL}/ingest", files=files)
+                    res = requests.post(f"{API_URL}/ingest", files=files, timeout=60)
                     res.raise_for_status()
                     st.success(res.json().get("message", "Uploaded successfully"))
+                except requests.exceptions.Timeout:
+                    st.error("API request timed out. Please try again later.")
                 except requests.HTTPError as e:
                     detail = ""
                     try:

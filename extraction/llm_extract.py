@@ -1,24 +1,7 @@
 import os
 import json
 import jsonschema
-from openai import OpenAI
-from dotenv import load_dotenv
-
-# Load .env from the project root directory
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
-
-LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama").lower()
-
-if LLM_PROVIDER == "openai":
-    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
-    MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-else:  # default: ollama
-    client = OpenAI(
-        base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
-        api_key="ollama"
-    )
-    MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
+from utils.llm_client import client, MODEL
 
 # Load schema
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
@@ -127,6 +110,67 @@ def extract_structured_data(raw_text, max_retries=1):
     print("Failed to extract valid data after retries.")
     return None
 
+def merge_extractions(results_list):
+    if not results_list:
+        return None
+    
+    merged = results_list[0].copy()
+    
+    events_seen = set()
+    merged_events = []
+    for ev in merged.get("events", []):
+        key = (ev.get("type"), ev.get("depth_m"))
+        if key not in events_seen:
+            events_seen.add(key)
+            merged_events.append(ev)
+    merged["events"] = merged_events
+    
+    formations_seen = set()
+    merged_formations = []
+    for f in merged.get("formations", []):
+        key = (f.get("name"), f.get("top_depth_m"))
+        if key not in formations_seen:
+            formations_seen.add(key)
+            merged_formations.append(f)
+    merged["formations"] = merged_formations
+    
+    if isinstance(merged.get("lessons_learned"), list):
+        merged_lessons = list(merged.get("lessons_learned", []))
+    elif isinstance(merged.get("lessons_learned"), str) and merged.get("lessons_learned"):
+        merged_lessons = [merged["lessons_learned"]]
+    else:
+        merged_lessons = []
+    
+    for res in results_list[1:]:
+        for ev in res.get("events", []):
+            key = (ev.get("type"), ev.get("depth_m"))
+            if key not in events_seen:
+                events_seen.add(key)
+                merged["events"].append(ev)
+                
+        for f in res.get("formations", []):
+            key = (f.get("name"), f.get("top_depth_m"))
+            if key not in formations_seen:
+                formations_seen.add(key)
+                merged["formations"].append(f)
+                
+        lessons = res.get("lessons_learned")
+        if isinstance(lessons, list):
+            for l in lessons:
+                if l not in merged_lessons:
+                    merged_lessons.append(l)
+        elif isinstance(lessons, str) and lessons and lessons not in merged_lessons:
+            merged_lessons.append(lessons)
+            
+        for field in ["well_id", "name", "latitude", "longitude"]:
+            if not merged.get(field) and res.get(field):
+                merged[field] = res[field]
+
+    if merged_lessons:
+        merged["lessons_learned"] = merged_lessons
+        
+    return merged
+
 def process_raw_json(raw_json_path, output_dir="data/structured"):
     """Reads raw JSON from ingestion, extracts structured data, and saves it."""
     with open(raw_json_path, 'r', encoding='utf-8') as f:
@@ -146,11 +190,25 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
             for row in table:
                 full_text += " | ".join(str(cell) if cell else "" for cell in row) + "\n"
                 
-    # Truncate if too long for simple model (e.g. 15k chars)
-    text_to_process = full_text[:15000] 
+    print(f"Extracting structured data for {doc_id} in chunks...")
+    chunk_size = 12000
+    overlap = 500
+    results_list = []
     
-    print(f"Extracting structured data for {doc_id}...")
-    structured_data = extract_structured_data(text_to_process)
+    if len(full_text) == 0:
+        return None
+
+    i = 0
+    while i < len(full_text):
+        chunk = full_text[i:i + chunk_size]
+        res = extract_structured_data(chunk)
+        if res:
+            results_list.append(res)
+        if i + chunk_size >= len(full_text):
+            break
+        i += (chunk_size - overlap)
+            
+    structured_data = merge_extractions(results_list)
     
     if structured_data:
         os.makedirs(output_dir, exist_ok=True)

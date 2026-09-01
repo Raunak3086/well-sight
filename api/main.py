@@ -1,5 +1,8 @@
-from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException
+from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+import asyncio
+import json as json_module
 import os
 import shutil
 from typing import List, Optional
@@ -15,27 +18,28 @@ from geo.map_view import (generate_offset_map, get_nearby_well_ids,
                           compute_offset_stats)
 from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
 from ml.build_features import build_feature_table
-from openai import OpenAI
-from dotenv import load_dotenv
+from ml.ensemble import predict_ensemble
+from reports.pdf_generator import generate_assessment_report
+from auth.jwt_auth import create_token, verify_token, get_current_user, require_role, USERS
+from utils.llm_client import client, MODEL
+from realtime.simulator import DrillingSimulator
+from realtime.alert_engine import AlertEngine
+from fastapi.middleware.cors import CORSMiddleware
+import re
 
-# Load .env from the project root directory
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 app = FastAPI(title="NWIS API")
 
-# ── LLM provider setup ──────────────────────────────────────────────────────
-LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama").lower()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Tighten in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-if LLM_PROVIDER == "openai":
-    client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
-    MODEL = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-else:
-    client = OpenAI(
-        base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
-        api_key="ollama"
-    )
-    MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
+pipeline_status: dict[str, dict] = {}
 
 # Initialize search index (graceful cold-start)
 search_index = FAISSIndex()
@@ -50,10 +54,10 @@ except Exception:
 
 # ── Pydantic models ─────────────────────────────────────────────────────────
 
+from pydantic import BaseModel, validator
+
 class RAGQuery(BaseModel):
     query: str
-    # Optional location scoping — when provided, results are filtered to
-    # only wells within radius_km of (lat, lon).
     lat: Optional[float] = None
     lon: Optional[float] = None
     radius_km: Optional[float] = None
@@ -70,63 +74,90 @@ class LocationQuery(BaseModel):
     lon: float
     radius_km: float = 10.0
     total_depth: float = 3000.0
-    # New user-provided inputs for enhanced risk prediction
     target_formation: Optional[str] = None
     planned_mud_weight_ppg: Optional[float] = None
     well_trajectory: Optional[str] = None          # vertical/directional/horizontal/ERD
     num_casing_strings: Optional[int] = None
 
+    @validator('lat')
+    def validate_lat(cls, v):
+        if not -90 <= v <= 90:
+            raise ValueError('Latitude must be between -90 and 90')
+        return v
+
+    @validator('lon')
+    def validate_lon(cls, v):
+        if not -180 <= v <= 180:
+            raise ValueError('Longitude must be between -180 and 180')
+        return v
+
 
 # ── Background pipeline ─────────────────────────────────────────────────────
 
-def pipeline_task(file_path: str):
+def pipeline_task(file_path: str, doc_id: str):
     """Background task to run full ingestion pipeline on a new document."""
     print(f"[Pipeline] Starting for {file_path}")
+    pipeline_status[doc_id] = {"status": "processing", "stage": "Parsing Document"}
     structured_dir = os.path.join(BASE_DIR, "data", "structured")
 
     try:
         raw_res = process_document(file_path)
     except Exception as e:
         print(f"[Pipeline] FAILED at ingestion stage: {e}")
+        pipeline_status[doc_id] = {"status": "error", "error": f"Ingestion stage failed: {e}"}
         return
     if not raw_res:
         print("[Pipeline] FAILED: process_document returned None.")
+        pipeline_status[doc_id] = {"status": "error", "error": "process_document returned None."}
         return
 
     raw_path = os.path.join(
         BASE_DIR, "data", "structured", f"{raw_res['doc_id']}_raw.json")
 
+    pipeline_status[doc_id] = {"status": "extracting", "stage": "LLM Data Extraction"}
     try:
         struct_res = process_raw_json(raw_path, output_dir=structured_dir)
     except Exception as e:
         print(f"[Pipeline] FAILED at LLM extraction stage: {e}")
+        pipeline_status[doc_id] = {"status": "error", "error": f"LLM extraction failed: {e}"}
         return
     if not struct_res:
         print("[Pipeline] FAILED: LLM extraction returned None.")
+        pipeline_status[doc_id] = {"status": "error", "error": "LLM extraction returned None."}
         return
 
+    pipeline_status[doc_id] = {"status": "loading", "stage": "Loading to Graph DB"}
     try:
         load_well_to_graph(struct_res)
     except Exception as e:
         print(f"[Pipeline] FAILED at graph loading stage: {e}")
+        pipeline_status[doc_id] = {"status": "error", "error": f"Graph loading failed: {e}"}
+        return
 
     try:
         compute_offset_edges()
     except Exception as e:
         print(f"[Pipeline] FAILED at offset edges stage: {e}")
 
+    pipeline_status[doc_id] = {"status": "indexing", "stage": "Updating Vector Index"}
     try:
         build_index_from_structured(directory=structured_dir)
         search_index.load()
     except Exception as e:
         print(f"[Pipeline] FAILED at FAISS index stage: {e}")
+        pipeline_status[doc_id] = {"status": "error", "error": f"FAISS indexing failed: {e}"}
+        return
 
+    pipeline_status[doc_id] = {"status": "training", "stage": "Training Risk Model"}
     try:
         build_feature_table()
         train_risk_model()
     except Exception as e:
         print(f"[Pipeline] FAILED at ML training stage: {e}")
+        pipeline_status[doc_id] = {"status": "error", "error": f"ML training failed: {e}"}
+        return
 
+    pipeline_status[doc_id] = {"status": "done", "stage": "Pipeline Complete"}
     print(f"[Pipeline] Finished for {file_path}")
 
 
@@ -136,6 +167,12 @@ def pipeline_task(file_path: str):
 def read_root():
     return {"status": "NWIS API is running. Please interact via the Streamlit frontend."}
 
+@app.get("/pipeline_status/{doc_id}")
+def get_pipeline_status(doc_id: str):
+    if doc_id not in pipeline_status:
+        raise HTTPException(status_code=404, detail="Status not found for given document")
+    return pipeline_status[doc_id]
+
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks,
                           file: UploadFile = File(...)):
@@ -144,8 +181,15 @@ async def ingest_document(background_tasks: BackgroundTasks,
     file_path = os.path.join(uploads_dir, file.filename)
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
-    background_tasks.add_task(pipeline_task, file_path)
-    return {"message": f"Document {file.filename} received and pipeline started in background."}
+        
+    doc_id = file.filename.replace('.pdf', '').replace('.csv', '')
+    pipeline_status[doc_id] = {"status": "pending", "stage": "Queued"}
+    
+    background_tasks.add_task(pipeline_task, file_path, doc_id)
+    return {
+        "message": f"Document {file.filename} received and pipeline started in background.",
+        "doc_id": doc_id
+    }
 
 
 @app.get("/wells/nearby")
@@ -413,6 +457,18 @@ def _compute_risk_factors(stats, req):
 
 @app.post("/chat")
 def chat_rag(req: RAGQuery):
+    # Sanitize input
+    query_clean = req.query.strip()
+    if len(query_clean) > 500:
+        query_clean = query_clean[:500]
+    
+    # Strip markdown code fences
+    query_clean = re.sub(r'```.*?```', '', query_clean, flags=re.DOTALL)
+    query_clean = re.sub(r'`.*?`', '', query_clean)
+    
+    if not query_clean:
+        raise HTTPException(status_code=400, detail="Query cannot be empty after sanitization")
+
     if not search_index.metadata:
         raise HTTPException(
             status_code=503,
@@ -431,7 +487,7 @@ def chat_rag(req: RAGQuery):
                 "scope": scope_label
             }
 
-    results = search_index.search(req.query, k=3, filter_well_ids=filter_ids)
+    results = search_index.search(query_clean, k=3, filter_well_ids=filter_ids)
 
     if not results:
         return {
@@ -444,12 +500,12 @@ def chat_rag(req: RAGQuery):
     sources = []
     for r in results:
         meta = r["metadata"]
-        context += f"From well {meta['well_id']} ({meta['source_type']}):\n{meta['text']}\n\n"
+        context += f"--- START CONTEXT FROM WELL {meta['well_id']} ({meta['source_type']}) ---\n{meta['text']}\n--- END CONTEXT ---\n\n"
         sources.append(meta['well_id'])
 
     system_prompt = ("You are a drilling expert assistant. "
                      "Answer the user's question based ONLY on the provided context.")
-    prompt = f"Context:\n{context}\n\nQuestion: {req.query}"
+    prompt = f"Context:\n{context}\n\nQuestion: {query_clean}"
 
     try:
         response = client.chat.completions.create(
@@ -490,3 +546,416 @@ def get_feature_importances():
             detail="Feature importances not available. Train the model first.")
     df = pd.read_csv(fi_path)
     return df.to_dict(orient="records")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# REAL-TIME DRILLING SIMULATION & ALERTS
+# Fulfills PS-26121 requirement (vi): real-time alerts & recommendations
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Global simulator and alert engine instances
+_simulator: Optional[DrillingSimulator] = None
+_alert_engine = AlertEngine()
+
+
+class SimulatorConfig(BaseModel):
+    well_id: str = "SIM-001"
+    start_depth: float = 0.0
+    target_depth: float = 3200.0
+    base_rop: float = 15.0
+    interval_sec: float = 2.0
+    # Optional: set offset baselines for alerts
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    radius_km: Optional[float] = 10.0
+
+
+@app.post("/realtime/start")
+def start_simulator(config: SimulatorConfig):
+    """Starts the drilling simulator with the given configuration.
+    If lat/lon provided, loads offset baselines for proactive alerts."""
+    global _simulator, _alert_engine
+
+    _simulator = DrillingSimulator(
+        well_id=config.well_id,
+        start_depth=config.start_depth,
+        target_depth=config.target_depth,
+        base_rop=config.base_rop,
+        interval_sec=config.interval_sec,
+    )
+
+    # Load offset baselines for alert engine if location provided
+    if config.lat is not None and config.lon is not None:
+        try:
+            _, nearby = generate_offset_map(config.lat, config.lon, config.radius_km)
+            stats = compute_offset_stats(nearby)
+
+            # Collect specific event depths for proximity alerts
+            kick_depths = []
+            loss_depths = []
+            kick_well_ids = []
+            loss_well_ids = []
+            for w in nearby:
+                for evt_type, evt_depth in zip(
+                    w.get("event_type_list", []),
+                    w.get("event_depths", [])
+                ):
+                    if evt_type == "kick" and evt_depth:
+                        kick_depths.append(evt_depth)
+                        kick_well_ids.append(w.get("id", ""))
+                    elif evt_type == "loss_circulation" and evt_depth:
+                        loss_depths.append(evt_depth)
+                        loss_well_ids.append(w.get("id", ""))
+
+            baselines = {
+                **stats,
+                "offset_kick_depths": kick_depths,
+                "offset_loss_depths": loss_depths,
+                "kick_well_ids": list(set(kick_well_ids)),
+                "loss_well_ids": list(set(loss_well_ids)),
+                "avg_torque": 10.0,
+                "avg_hook_load": 180.0,
+                "avg_flow_rate": 450.0,
+            }
+            _alert_engine = AlertEngine(offset_baselines=baselines)
+        except Exception as e:
+            print(f"Warning: Could not load offset baselines: {e}")
+            _alert_engine = AlertEngine()
+
+    return {"status": "started", "well_id": config.well_id,
+            "target_depth": config.target_depth}
+
+
+@app.post("/realtime/stop")
+def stop_simulator():
+    """Stops the running simulator."""
+    global _simulator
+    if _simulator:
+        _simulator.stop()
+        return {"status": "stopped"}
+    return {"status": "not_running"}
+
+
+@app.get("/realtime/snapshot")
+def get_snapshot():
+    """Returns a single current data point from the simulator."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="Simulator not started.")
+    point = _simulator.get_snapshot()
+    alerts = _alert_engine.evaluate(point)
+    return {
+        "data": point,
+        "alerts": [a.to_dict() for a in alerts],
+    }
+
+
+@app.websocket("/ws/realtime")
+async def websocket_realtime(websocket: WebSocket):
+    """WebSocket endpoint for streaming real-time drilling data with alerts.
+    Clients receive JSON messages at the simulator's configured interval."""
+    await websocket.accept()
+    if not _simulator:
+        await websocket.send_json({"error": "Simulator not started. POST /realtime/start first."})
+        await websocket.close()
+        return
+
+    try:
+        async for point in _simulator.stream():
+            alerts = _alert_engine.evaluate(point)
+            message = {
+                "type": "drilling_data",
+                "data": point,
+                "alerts": [a.to_dict() for a in alerts],
+                "active_alert_count": len(_alert_engine.get_active_alerts()),
+            }
+            await websocket.send_json(message)
+    except WebSocketDisconnect:
+        print("WebSocket client disconnected")
+    except Exception as e:
+        print(f"WebSocket error: {e}")
+
+
+@app.get("/sse/realtime")
+async def sse_realtime():
+    """Server-Sent Events endpoint for real-time drilling data.
+    Alternative to WebSocket for clients that don't support WS."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="Simulator not started.")
+
+    async def event_generator():
+        async for point in _simulator.stream():
+            alerts = _alert_engine.evaluate(point)
+            data = json_module.dumps({
+                "data": point,
+                "alerts": [a.to_dict() for a in alerts],
+            })
+            yield f"data: {data}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+@app.get("/alerts/active")
+def get_active_alerts():
+    """Returns all currently active alerts."""
+    return _alert_engine.get_active_alerts()
+
+
+@app.get("/alerts/history")
+def get_alert_history(limit: int = 50):
+    """Returns recent alert history."""
+    return _alert_engine.get_alert_history(limit)
+
+
+@app.post("/alerts/{alert_id}/dismiss")
+def dismiss_alert(alert_id: str):
+    """Dismisses a specific alert."""
+    if _alert_engine.dismiss_alert(alert_id):
+        return {"status": "dismissed", "alert_id": alert_id}
+    raise HTTPException(status_code=404, detail="Alert not found")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DEPTH-FORMATION CORRELATION
+# Fulfills PS-26121 requirement (iv): correlate geological/drilling/reservoir
+# data across wells based on depth and formation
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/wells/correlation")
+def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0):
+    """Returns depth-aligned formation and event data for nearby wells,
+    enabling side-by-side wellbore comparison.
+
+    Response includes per-well:
+    - Formation columns with lithology and depth ranges
+    - Event markers positioned by depth
+    - Casing program
+    - Mud weight profile
+    """
+    from graph.loader import get_driver
+    driver = get_driver()
+
+    radius_m = radius_km * 1000.0
+    query = """
+    WITH point({latitude: $lat, longitude: $lon}) AS target_point
+    MATCH (w:Well)
+    WHERE w.lat IS NOT NULL AND w.lon IS NOT NULL
+      AND point.distance(point({latitude: w.lat, longitude: w.lon}), target_point) <= $radius_m
+    OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
+    OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)
+    OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
+    WITH w,
+         collect(DISTINCT {
+           type: e.type, depth_m: e.depth_m, npt_hours: e.npt_hours,
+           description: e.description, mud_weight_ppg: e.mud_weight_ppg
+         }) AS events,
+         collect(DISTINCT {
+           name: f.name, lithology: f.lithology,
+           top_depth_m: f.top_depth_m, base_depth_m: f.base_depth_m
+         }) AS formations,
+         collect(DISTINCT {
+           type: c.type, depth_m: c.set_depth_m, size_in: c.size_inches
+         }) AS casings
+    RETURN w.well_id AS well_id, w.name AS name,
+           w.lat AS lat, w.lon AS lon,
+           w.total_depth_m AS total_depth_m,
+           events, formations, casings
+    ORDER BY point.distance(
+        point({latitude: w.lat, longitude: w.lon}), target_point)
+    """
+
+    wells = []
+    try:
+        with driver.session() as session:
+            result = session.run(query, lat=lat, lon=lon, radius_m=radius_m)
+            for r in result:
+                well_data = r.data()
+                # Sort formations by top depth
+                well_data["formations"] = sorted(
+                    [f for f in well_data["formations"] if f.get("name")],
+                    key=lambda f: f.get("top_depth_m", 0) or 0
+                )
+                # Sort events by depth
+                well_data["events"] = sorted(
+                    [e for e in well_data["events"] if e.get("type")],
+                    key=lambda e: e.get("depth_m", 0) or 0
+                )
+                # Sort casings by depth
+                well_data["casings"] = sorted(
+                    [c for c in well_data["casings"] if c.get("type")],
+                    key=lambda c: c.get("depth_m", 0) or 0
+                )
+                wells.append(well_data)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Graph query failed: {e}")
+
+    # Compute maximum depth for alignment
+    max_depth = max((w.get("total_depth_m") or 0 for w in wells), default=3000)
+
+    return {
+        "wells": wells,
+        "max_depth_m": max_depth,
+        "well_count": len(wells),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# KNOWLEDGE REPOSITORY BROWSER
+# Fulfills PS-26121 requirement (iii): searchable knowledge repository
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/knowledge/browse")
+def browse_knowledge(
+    event_type: Optional[str] = None,
+    formation: Optional[str] = None,
+    well_id: Optional[str] = None,
+    limit: int = 50,
+):
+    """Browse the knowledge repository with filters.
+    Returns structured event records with lessons learned."""
+    from graph.loader import get_driver
+    driver = get_driver()
+
+    # Build dynamic query based on filters
+    where_clauses = []
+    params = {"limit": limit}
+
+    if event_type:
+        where_clauses.append("e.type = $event_type")
+        params["event_type"] = event_type
+    if well_id:
+        where_clauses.append("w.well_id = $well_id")
+        params["well_id"] = well_id
+
+    where_str = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
+
+    if formation:
+        formation_clause = "MATCH (w)-[:PENETRATES]->(f:Formation {name: $formation})"
+        params["formation"] = formation
+    else:
+        formation_clause = "OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)"
+
+    query = f"""
+    MATCH (w:Well)-[:EXPERIENCED]->(e:Event)
+    {where_str}
+    {formation_clause}
+    RETURN w.well_id AS well_id, w.name AS well_name,
+           e.type AS event_type, e.depth_m AS depth_m,
+           e.description AS description, e.npt_hours AS npt_hours,
+           e.mud_weight_ppg AS mud_weight_ppg,
+           e.mitigation AS mitigation,
+           collect(DISTINCT f.name) AS formations
+    ORDER BY e.type, e.depth_m
+    LIMIT $limit
+    """
+
+    records = []
+    try:
+        with driver.session() as session:
+            result = session.run(query, **params)
+            for r in result:
+                records.append(r.data())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+
+    return {"records": records, "total": len(records)}
+
+
+@app.get("/knowledge/event_types")
+def get_event_types():
+    """Returns all distinct event types in the knowledge base."""
+    from graph.loader import get_driver
+    driver = get_driver()
+
+    query = """
+    MATCH (e:Event)
+    RETURN DISTINCT e.type AS event_type, count(e) AS count
+    ORDER BY count DESC
+    """
+    types = []
+    try:
+        with driver.session() as session:
+            result = session.run(query)
+            for r in result:
+                types.append(r.data())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+
+    return types
+
+
+@app.get("/knowledge/formations")
+def get_formations():
+    """Returns all distinct formations in the knowledge base."""
+    from graph.loader import get_driver
+    driver = get_driver()
+
+    query = """
+    MATCH (f:Formation)
+    RETURN DISTINCT f.name AS name, f.lithology AS lithology,
+           count(f) AS occurrences
+    ORDER BY occurrences DESC
+    """
+    formations = []
+    try:
+        with driver.session() as session:
+            result = session.run(query)
+            for r in result:
+                formations.append(r.data())
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+
+    return formations
+
+
+# ── Auth endpoints ──────────────────────────────────────────────────────────
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    user = USERS.get(req.username)
+    if not user or user["password"] != req.password:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_token(req.username, user["role"])
+    return {"access_token": token, "token_type": "bearer"}
+
+from fastapi import Depends
+
+@app.get("/auth/me")
+def get_me(user: dict = Depends(get_current_user)):
+    return user
+
+
+# ── Ensemble ML endpoints ───────────────────────────────────────────────────
+
+@app.post("/predict_ensemble")
+def predict_ensemble_endpoint(req: RiskQuery):
+    features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    result = predict_ensemble(features)
+    if "error" in result:
+        raise HTTPException(status_code=503, detail=result["error"])
+    return result
+
+
+# ── Report Generation endpoints ─────────────────────────────────────────────
+from fastapi.responses import FileResponse
+import tempfile
+
+@app.post("/reports/generate")
+def generate_report(req: LocationQuery):
+    # Run assessment
+    assessment_data = assess_location(req)
+    
+    # Generate PDF in a temporary file
+    temp_dir = tempfile.mkdtemp()
+    output_path = os.path.join(temp_dir, "assessment_report.pdf")
+    
+    generate_assessment_report(assessment_data, output_path)
+    
+    return FileResponse(
+        path=output_path,
+        filename="nwis_assessment_report.pdf",
+        media_type="application/pdf"
+    )

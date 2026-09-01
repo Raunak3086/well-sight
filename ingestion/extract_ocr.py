@@ -35,18 +35,19 @@ def extract_ocr_data(pdf_path):
                 temp_img_path = temp_img.name
                 image.save(temp_img_path, 'JPEG')
             
-            # Run OCR
-            result = ocr_instance.ocr(temp_img_path, cls=True)
-            
-            # Extract text from result
-            text = ""
-            if result and result[0]:
-                for line in result[0]:
-                    text += line[1][0] + "\n"
-            
-            # Clean up temp image
-            if os.path.exists(temp_img_path):
-                os.remove(temp_img_path)
+            try:
+                # Run OCR
+                result = ocr_instance.ocr(temp_img_path, cls=True)
+                
+                # Extract text from result
+                text = ""
+                if result and result[0]:
+                    for line in result[0]:
+                        text += line[1][0] + "\n"
+            finally:
+                # Clean up temp image
+                if os.path.exists(temp_img_path):
+                    os.remove(temp_img_path)
                 
             extracted_data.append({
                 "page_num": i + 1,

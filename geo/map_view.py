@@ -49,15 +49,60 @@ def _fetch_wells_with_events():
     return wells
 
 
+def _fetch_nearby_wells_with_events(target_lat, target_lon, radius_km):
+    """Fetches nearby wells directly using Neo4j spatial search."""
+    driver = get_driver()
+    radius_m = radius_km * 1000.0
+    query = """
+    WITH point({latitude: $target_lat, longitude: $target_lon}) AS target_point
+    MATCH (w:Well)
+    WHERE w.lat IS NOT NULL AND w.lon IS NOT NULL
+      AND point.distance(point({latitude: w.lat, longitude: w.lon}), target_point) <= $radius_m
+    OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
+    OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)
+    OPTIONAL MATCH (w)-[:USED]->(eq:Equipment)
+    OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
+    WITH w,
+         collect(DISTINCT e) AS event_nodes,
+         collect(DISTINCT e.type) AS event_types,
+         collect(DISTINCT f) AS formation_nodes,
+         count(DISTINCT eq) AS num_equipment,
+         count(DISTINCT c) AS num_casing_strings
+    RETURN w.well_id AS id, w.name AS name,
+           w.lat AS lat, w.lon AS lon,
+           w.total_depth_m AS total_depth_m,
+           w.wellbore_trajectory AS wellbore_trajectory,
+           w.pore_pressure_ppg AS pore_pressure_ppg,
+           w.fracture_gradient_ppg AS fracture_gradient_ppg,
+           event_types AS events,
+           [ev IN event_nodes WHERE ev.npt_hours IS NOT NULL | ev.npt_hours] AS npt_list,
+           [ev IN event_nodes WHERE ev.mud_weight_ppg IS NOT NULL AND ev.mud_weight_ppg > 0 | ev.mud_weight_ppg] AS mud_weights,
+           [ev IN event_nodes WHERE ev.depth_m IS NOT NULL | ev.depth_m] AS event_depths,
+           [ev IN event_nodes | ev.type] AS event_type_list,
+           [f IN formation_nodes | f.lithology] AS lithologies,
+           size(formation_nodes) AS num_formations,
+           num_equipment,
+           num_casing_strings
+    """
+    wells = []
+    try:
+        with driver.session() as session:
+            result = session.run(query, target_lat=target_lat, target_lon=target_lon, radius_m=radius_m)
+            for r in result:
+                wells.append(r.data())
+    except Exception as e:
+        print(f"Warning: Could not fetch nearby wells from Neo4j: {e}")
+    return wells
+
+
 def _filter_by_radius(wells, target_lat, target_lon, radius_km):
-    """Filters wells to those within radius_km and adds distance field."""
+    """Adds distance field to pre-filtered wells and sorts them."""
     nearby = []
     for w in wells:
         if w.get("lat") is not None and w.get("lon") is not None:
             dist = haversine(target_lat, target_lon, w["lat"], w["lon"])
-            if dist <= radius_km:
-                w["distance"] = round(dist, 2)
-                nearby.append(w)
+            w["distance"] = round(dist, 2)
+            nearby.append(w)
     nearby.sort(key=lambda w: w["distance"])
     return nearby
 
@@ -65,7 +110,7 @@ def _filter_by_radius(wells, target_lat, target_lon, radius_km):
 def get_nearby_well_ids(target_lat, target_lon, radius_km=10.0):
     """Returns just the set of well IDs within radius. Lightweight helper
     used by /chat for filtering FAISS results to nearby wells."""
-    wells = _fetch_wells_with_events()
+    wells = _fetch_nearby_wells_with_events(target_lat, target_lon, radius_km)
     nearby = _filter_by_radius(wells, target_lat, target_lon, radius_km)
     return {w["id"] for w in nearby if w.get("id")}
 
@@ -208,7 +253,7 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
     if output_html is None:
         output_html = os.path.join(BASE_DIR, "data", "map.html")
 
-    wells = _fetch_wells_with_events()
+    wells = _fetch_nearby_wells_with_events(target_lat, target_lon, radius_km)
     nearby_wells = _filter_by_radius(wells, target_lat, target_lon, radius_km)
 
     # Create Map

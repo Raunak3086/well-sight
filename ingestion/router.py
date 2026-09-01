@@ -16,15 +16,14 @@ def process_document(file_path, output_dir="data/structured"):
         print(f"Routing '{doc_id}' to CSV Extractor")
         pages_data = extract_csv_data(file_path)
     else:
-        # Heuristic: check first page for text density
+        # Heuristic: check up to 3 pages for text density
         try:
             with pdfplumber.open(file_path) as pdf:
                 if len(pdf.pages) > 0:
-                    first_page = pdf.pages[0]
-                    text = first_page.extract_text()
+                    sample_pages = pdf.pages[:min(3, len(pdf.pages))]
+                    total_text_len = sum(len((p.extract_text() or "").strip()) for p in sample_pages)
                     
-                    if text and len(text.strip()) > 50:
-                        # Likely a digital PDF
+                    if total_text_len > 100:  # Digital PDF
                         print(f"Routing '{doc_id}' to Digital Extractor")
                         pages_data = extract_pdf_data(file_path)
                     else:

@@ -38,29 +38,35 @@ class FAISSIndex:
             return []
 
         query_emb = get_embedding(query)
-
-        # If filtering, search a wider set so we still get k results after filtering
+        query_emb_np = np.array([query_emb]).astype('float32')
+        
         search_k = min(k * 4, self.index.ntotal) if filter_well_ids else k
-        distances, indices = self.index.search(
-            np.array([query_emb]).astype('float32'), search_k)
-
-        results = []
-        for i, idx in enumerate(indices[0]):
-            if idx == -1 or idx >= len(self.metadata):
-                continue
-            meta = self.metadata[idx]
-
-            # Apply well_id filter if provided
-            if filter_well_ids and meta.get("well_id") not in filter_well_ids:
-                continue
-
-            results.append({
-                "distance": float(distances[0][i]),
-                "metadata": meta
-            })
-            if len(results) >= k:
+        
+        while True:
+            distances, indices = self.index.search(query_emb_np, search_k)
+            
+            results = []
+            for i, idx in enumerate(indices[0]):
+                if idx == -1 or idx >= len(self.metadata):
+                    continue
+                meta = self.metadata[idx]
+    
+                # Apply well_id filter if provided
+                if filter_well_ids and meta.get("well_id") not in filter_well_ids:
+                    continue
+    
+                results.append({
+                    "distance": float(distances[0][i]),
+                    "metadata": meta
+                })
+                if len(results) >= k:
+                    break
+            
+            if len(results) >= k or not filter_well_ids or search_k >= self.index.ntotal:
                 break
-
+                
+            search_k = min(search_k * 2, self.index.ntotal)
+            
         return results
 
     def save(self):

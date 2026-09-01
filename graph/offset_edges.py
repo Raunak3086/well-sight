@@ -26,34 +26,26 @@ def compute_offset_edges(threshold_km=10.0):
     """
     driver = get_driver()
     
+    threshold_m = threshold_km * 1000.0
+    
     with driver.session() as session:
-        # Fetch all wells
-        result = session.run("MATCH (w:Well) RETURN w.well_id AS id, w.lat AS lat, w.lon AS lon")
-        wells = [{"id": r["id"], "lat": r["lat"], "lon": r["lon"]} for r in result]
-        
-        edges_created = 0
-        
-        # Compute distances and create edges
-        for i in range(len(wells)):
-            for j in range(i + 1, len(wells)):
-                w1 = wells[i]
-                w2 = wells[j]
-                
-                # -- FIX #5: guard against None coordinates (== 0.0 does not catch None) --
-                if not w1.get("lat") or not w1.get("lon") \
-                        or not w2.get("lat") or not w2.get("lon"):
-                    continue
-                    
-                dist = haversine(w1["lat"], w1["lon"], w2["lat"], w2["lon"])
-                
-                if dist <= threshold_km:
-                    # Create bidirectional edges
-                    query = """
-                    MATCH (w1:Well {well_id: $id1}), (w2:Well {well_id: $id2})
-                    MERGE (w1)-[r1:OFFSET_OF]->(w2) SET r1.distance_km = $dist
-                    MERGE (w2)-[r2:OFFSET_OF]->(w1) SET r2.distance_km = $dist
-                    """
-                    session.run(query, id1=w1["id"], id2=w2["id"], dist=dist)
-                    edges_created += 2
+        query = """
+        MATCH (w1:Well), (w2:Well)
+        WHERE w1.well_id < w2.well_id
+          AND w1.lat IS NOT NULL AND w1.lon IS NOT NULL
+          AND w2.lat IS NOT NULL AND w2.lon IS NOT NULL
+        WITH w1, w2, 
+             point.distance(
+               point({latitude: w1.lat, longitude: w1.lon}),
+               point({latitude: w2.lat, longitude: w2.lon})
+             ) AS dist_m
+        WHERE dist_m <= $threshold_m
+        MERGE (w1)-[r1:OFFSET_OF]->(w2) SET r1.distance_km = dist_m / 1000.0
+        MERGE (w2)-[r2:OFFSET_OF]->(w1) SET r2.distance_km = dist_m / 1000.0
+        RETURN count(r1) AS edges_created
+        """
+        result = session.run(query, threshold_m=threshold_m)
+        record = result.single()
+        edges_created = (record["edges_created"] * 2) if record else 0
                     
     print(f"Computed offset edges. Created {edges_created} relationships (threshold = {threshold_km}km).")

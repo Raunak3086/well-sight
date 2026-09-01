@@ -19,3 +19,6 @@ python-dotenv
 pdf2image
 requests              # Used by app/streamlit_app.py
 joblib                # Used by ml/train_rf.py for model serialization
+xgboost               # Used by ml/ensemble.py
+reportlab             # Used by reports/pdf_generator.py
+pyjwt                 # Used by auth/jwt_auth.py

@@ -21,3 +21,12 @@ data/map.html
 # IDE
 .vscode/
 .idea/
+
+# Frontend & Next.js
+node_modules/
+.next/
+out/
+build/
+.pnp.*
+.yarn/*
+coverage/
