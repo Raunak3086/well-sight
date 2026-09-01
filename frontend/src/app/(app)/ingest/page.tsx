@@ -1,0 +1,162 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { ContentLayout } from '@/components/layout/ContentLayout';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Card, CardBody, CardHeader } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { ingestDocument, getPipelineStatus } from '@/lib/api';
+import { UploadCloud, File, CheckCircle2, Loader2, AlertCircle, Clock } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export default function IngestPage() {
+  const [status, setStatus] = useState<any>(null);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    const checkStatus = async () => {
+      try {
+        const res = await getPipelineStatus('latest');
+        setStatus(res);
+      } catch (e) {}
+    };
+    checkStatus();
+    const int = setInterval(checkStatus, 5000);
+    return () => clearInterval(int);
+  }, []);
+
+  const handleUploadClick = async () => {
+    setUploading(true);
+    try {
+      await ingestDocument({} as File);
+      setStatus({ status: 'processing', stage: 'parsing', progress: 10 });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const stages = [
+    { id: 'parsing', label: 'Parsing PDF' },
+    { id: 'extraction', label: 'Data Extraction' },
+    { id: 'embedding', label: 'Vector Embedding' },
+    { id: 'completed', label: 'Completed' },
+  ];
+
+  const getStageState = (stageId: string, currentStatus: string, currentStage: string) => {
+    if (currentStatus === 'completed') return 'done';
+    if (currentStatus === 'failed') return stageId === currentStage ? 'error' : 'pending';
+    const stageIndex = stages.findIndex(s => s.id === stageId);
+    const currentIndex = stages.findIndex(s => s.id === currentStage);
+    if (stageIndex < currentIndex) return 'done';
+    if (stageIndex === currentIndex) return 'active';
+    return 'pending';
+  };
+
+  return (
+    <ContentLayout>
+      <PageHeader title="Document Ingestion" description="Upload drilling reports, daily logs, and post-well reviews for AI processing" />
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 flex flex-col gap-6">
+          <Card>
+            <CardBody className="p-8">
+              <div 
+                onClick={handleUploadClick}
+                className={cn(
+                  "border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-12 cursor-pointer transition-colors",
+                  uploading ? "border-primary/50 bg-blue-50/50" : "border-slate-300 hover:border-primary hover:bg-slate-50"
+                )}
+              >
+                {uploading ? (
+                  <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
+                ) : (
+                  <UploadCloud className="w-12 h-12 text-muted mb-4" />
+                )}
+                <h3 className="text-lg font-semibold text-heading mb-1">
+                  {uploading ? 'Uploading document...' : 'Click or drag files to upload'}
+                </h3>
+                <p className="text-sm text-muted">Supports PDF, DOCX, TXT up to 50MB</p>
+                <div className="mt-6 flex gap-2">
+                  <Button variant="secondary" size="sm" disabled={uploading}>Browse Files</Button>
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+
+          {status && (
+            <Card>
+              <CardHeader title="Processing Pipeline" />
+              <CardBody className="p-6">
+                <div className="relative flex justify-between items-center mb-8">
+                  <div className="absolute left-0 right-0 top-1/2 h-0.5 bg-slate-100 -z-10" />
+                  {stages.map((stage) => {
+                    const state = getStageState(stage.id, status.status, status.stage);
+                    return (
+                      <div key={stage.id} className="flex flex-col items-center gap-2 bg-white px-2">
+                        <div className={cn(
+                          "w-8 h-8 rounded-full flex items-center justify-center text-white text-sm shadow-sm",
+                          state === 'done' ? "bg-green-500" :
+                          state === 'active' ? "bg-primary animate-pulse" :
+                          state === 'error' ? "bg-red-500" : "bg-slate-200 text-slate-400"
+                        )}>
+                          {state === 'done' ? <CheckCircle2 className="w-5 h-5" /> : 
+                           state === 'error' ? <AlertCircle className="w-5 h-5" /> : 
+                           state === 'active' ? <Loader2 className="w-4 h-4 animate-spin" /> : 
+                           <Clock className="w-4 h-4" />}
+                        </div>
+                        <span className={cn("text-xs font-medium", state === 'pending' ? "text-muted" : "text-heading")}>
+                          {stage.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {status.status === 'processing' && (
+                  <div className="w-full bg-slate-100 rounded-full h-2">
+                    <div className="bg-primary h-2 rounded-full transition-all duration-500" style={{ width: `${status.progress}%` }} />
+                  </div>
+                )}
+                {status.error && (
+                  <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4" /> {status.error}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          )}
+        </div>
+
+        <div className="lg:col-span-1">
+          <Card className="h-full">
+            <CardHeader title="Recent Uploads" />
+            <CardBody className="p-0">
+              <div className="divide-y divide-default-border">
+                {[
+                  { name: 'WL-442_End_of_Well.pdf', date: '2 hours ago', status: 'success' },
+                  { name: 'Daily_Drilling_Rep_14.docx', date: 'Yesterday', status: 'success' },
+                  { name: 'Geohazard_Survey_B.pdf', date: 'Sep 10, 2026', status: 'success' },
+                  { name: 'Corrupted_Log.txt', date: 'Sep 09, 2026', status: 'failed' },
+                ].map((item, i) => (
+                  <div key={i} className="p-4 flex items-center gap-3">
+                    <div className="mt-0.5 p-2 bg-slate-100 text-muted rounded-lg shrink-0">
+                      <File className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-sm font-semibold text-heading truncate">{item.name}</h4>
+                      <div className="text-xs text-muted mt-1">{item.date}</div>
+                    </div>
+                    {item.status === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+    </ContentLayout>
+  );
+}
