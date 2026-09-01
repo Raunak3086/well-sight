@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { getWellCorrelation } from '@/lib/api'
-import { WellCorrelationData, WellFormation, WellEvent } from '@/lib/types'
-import { cn, lithologyColor, eventIcon } from '@/lib/utils'
+import { CorrelationWell, CorrelationResponse } from '@/lib/types'
+import { lithologyColor, eventIcon } from '@/lib/utils'
 
 export default function CorrelationPage() {
   const [lat, setLat] = useState('')
@@ -11,24 +11,29 @@ export default function CorrelationPage() {
   const [radius, setRadius] = useState('10')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [data, setData] = useState<WellCorrelationData[]>([])
+  const [data, setData] = useState<CorrelationWell[]>([])
+  const [maxDepth, setMaxDepth] = useState(5000)
   
   const handleLoad = async () => {
     if (!lat || !lon || !radius) return
     setLoading(true)
     setError('')
     try {
-      const result = await getWellCorrelation(Number(lat), Number(lon), Number(radius))
-      setData(result)
+      const result: CorrelationResponse = await getWellCorrelation(Number(lat), Number(lon), Number(radius))
+      setData(result.wells || [])
+      setMaxDepth(result.max_depth_m || 5000)
     } catch (err: any) {
-      setError(err.message || 'Failed to load correlation data')
+      const errMsg = typeof err?.message === 'string' ? err.message : 'Failed to load correlation data'
+      setError(errMsg)
     } finally {
       setLoading(false)
     }
   }
 
-  // Find max depth across all wells for shared scale
-  const maxDepth = data.length > 0 ? Math.max(...data.map(w => w.max_depth || 5000)) : 5000
+  // Compute display max depth from wells if available
+  const displayMaxDepth = data.length > 0
+    ? Math.max(...data.map(w => w.total_depth_m || 0), maxDepth)
+    : maxDepth
   
   return (
     <div className="flex flex-col h-full gap-4 p-4">
@@ -70,8 +75,8 @@ export default function CorrelationPage() {
             {/* Depth Scale */}
             <div className="w-16 flex-shrink-0 flex flex-col mr-4 border-r border-navy-800 text-xs text-gray-400 relative" style={{ height: '500px' }}>
               {[0, 1000, 2000, 3000, 4000, 5000].map(d => {
-                if (d > maxDepth) return null
-                const topPct = (d / maxDepth) * 100
+                if (d > displayMaxDepth) return null
+                const topPct = (d / displayMaxDepth) * 100
                 return (
                   <div key={d} className="absolute w-full border-t border-navy-700 right-0" style={{ top: `${topPct}%` }}>
                     <span className="absolute -top-3 right-2">{d}m</span>
@@ -84,35 +89,35 @@ export default function CorrelationPage() {
             <div className="flex gap-8 overflow-x-auto pb-4">
               {data.map(well => (
                 <div key={well.well_id} className="w-[200px] flex-shrink-0 flex flex-col">
-                  <div className="text-center font-semibold mb-2 truncate text-sm" title={well.well_name}>
-                    {well.well_name}
+                  <div className="text-center font-semibold mb-2 truncate text-sm" title={well.name || well.well_id}>
+                    {well.name || well.well_id}
                   </div>
                   <div className="relative w-full border border-navy-700 bg-navy-900 rounded overflow-hidden" style={{ height: '500px' }}>
                     {/* Formations */}
                     {well.formations?.map((f, i) => {
-                      const topPct = (f.top_depth / maxDepth) * 100
-                      const heightPct = ((f.bottom_depth - f.top_depth) / maxDepth) * 100
+                      const topPct = ((f.top_depth_m || 0) / displayMaxDepth) * 100
+                      const heightPct = (((f.base_depth_m || 0) - (f.top_depth_m || 0)) / displayMaxDepth) * 100
                       return (
                         <div key={i} className="absolute w-full flex items-center justify-center opacity-80 border-b border-navy-950 text-xs font-bold text-navy-950" style={{ top: `${topPct}%`, height: `${heightPct}%`, backgroundColor: lithologyColor(f.lithology) }}>
-                           {heightPct > 2 && f.formation_name}
+                           {heightPct > 2 && f.name}
                         </div>
                       )
                     })}
                     {/* Events */}
                     {well.events?.map((e, i) => {
-                      const topPct = (e.depth / maxDepth) * 100
-                      const Icon = eventIcon(e.type)
+                      const topPct = ((e.depth_m || 0) / displayMaxDepth) * 100
+                      const icon = eventIcon(e.type)
                       return (
-                        <div key={i} className="absolute left-2 z-10 bg-navy-900 rounded-full p-0.5 border border-drill-cyan shadow text-drill-red" style={{ top: `calc(${topPct}% - 12px)` }} title={`${e.type}: ${e.description}`}>
-                           {Icon && <Icon size={16} />}
+                        <div key={i} className="absolute left-2 z-10 bg-navy-900 rounded-full p-0.5 border border-drill-cyan shadow text-drill-red text-sm" style={{ top: `calc(${topPct}% - 12px)` }} title={`${e.type}: ${e.description || ''}`}>
+                           {icon}
                         </div>
                       )
                     })}
                     {/* Casing Shoes */}
-                    {well.casing_shoes?.map((cs, i) => {
-                      const topPct = (cs.depth / maxDepth) * 100
+                    {well.casings?.map((cs, i) => {
+                      const topPct = ((cs.depth_m || 0) / displayMaxDepth) * 100
                       return (
-                        <div key={i} className="absolute w-full border-t-2 border-gray-100 z-10" style={{ top: `${topPct}%` }} title={`Casing: ${cs.size} at ${cs.depth}m`} />
+                        <div key={i} className="absolute w-full border-t-2 border-gray-100 z-10" style={{ top: `${topPct}%` }} title={`Casing: ${cs.size_in}" at ${cs.depth_m}m`} />
                       )
                     })}
                   </div>

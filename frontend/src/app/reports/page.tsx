@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { generateReport } from '@/lib/api'
 import { FileDown, FileText, AlertTriangle } from 'lucide-react'
 
 export default function ReportsPage() {
@@ -9,6 +10,7 @@ export default function ReportsPage() {
   const [radius, setRadius] = useState('10')
   const [depth, setDepth] = useState('3000')
   const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState('')
   const [history, setHistory] = useState<{date: string, params: string}[]>([])
 
   useEffect(() => {
@@ -24,12 +26,18 @@ export default function ReportsPage() {
 
   const handleGenerate = async () => {
     setGenerating(true)
+    setError('')
     try {
-      await new Promise(r => setTimeout(r, 1500))
-      
-      const url = `http://localhost:8000/reports/generate?lat=${lat}&lon=${lon}&radius=${radius}&target_depth=${depth}`
-      window.open(url, '_blank')
+      await generateReport({
+        lat: Number(lat),
+        lon: Number(lon),
+        radius_km: Number(radius),
+        total_depth: Number(depth),
+      })
       saveHistory()
+    } catch (err: any) {
+      const errMsg = typeof err?.message === 'string' ? err.message : 'Failed to generate report'
+      setError(errMsg)
     } finally {
       setGenerating(false)
     }
@@ -67,6 +75,7 @@ export default function ReportsPage() {
               <FileDown size={18} /> {generating ? 'Generating PDF...' : 'Generate Report PDF'}
             </button>
           </div>
+          {error && <div className="text-drill-red mt-2 text-sm">{error}</div>}
         </div>
 
         <div className="grid grid-cols-3 gap-4">

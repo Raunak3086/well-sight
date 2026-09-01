@@ -5,8 +5,6 @@ import { MapContainer, TileLayer, CircleMarker, Popup, Circle } from 'react-leaf
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import type { NearbyWell } from '@/lib/types';
-import { riskColor } from '@/lib/utils';
-import { Target } from 'lucide-react';
 
 interface MapViewProps {
   center: [number, number];
@@ -72,7 +70,9 @@ export default function MapView({ center, wells, radius }: MapViewProps) {
               <strong className="block mb-1 text-gray-900">{well.name}</strong>
               <div className="text-gray-600">ID: {well.well_id}</div>
               <div className="text-gray-600">Distance: {well.distance_km.toFixed(2)} km</div>
-              <div className="text-gray-600">Depth: {well.total_depth_m} m</div>
+              {well.total_depth_m !== undefined && (
+                <div className="text-gray-600">Depth: {well.total_depth_m} m</div>
+              )}
               {well.events.length > 0 && (
                 <div className="mt-2 text-xs">
                   <strong>Events:</strong>

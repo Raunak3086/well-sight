@@ -55,7 +55,10 @@ export default function RealtimePage() {
     };
   }, [isRunning]);
 
+  const [error, setError] = useState<string | null>(null);
+
   const handleStart = async () => {
+    setError(null);
     try {
       await startSimulator({
         well_id: wellId,
@@ -64,16 +67,19 @@ export default function RealtimePage() {
       });
       setIsRunning(true);
       setDepthHistory([]);
-    } catch (err) {
+    } catch (err: any) {
+      setError(err.message || 'Failed to start simulator');
       console.error('Failed to start simulator:', err);
     }
   };
 
   const handleStop = async () => {
+    setError(null);
     try {
       await stopSimulator();
       setIsRunning(false);
-    } catch (err) {
+    } catch (err: any) {
+      setError(err.message || 'Failed to stop simulator');
       console.error('Failed to stop simulator:', err);
     }
   };
@@ -144,6 +150,13 @@ export default function RealtimePage() {
           </div>
         </div>
       </header>
+
+      {error && (
+        <div className="bg-red-500/10 border border-red-500 text-red-500 p-3 rounded-lg flex items-center gap-2">
+          <AlertTriangle className="h-5 w-5" />
+          {error}
+        </div>
+      )}
 
       {/* Gauges Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">

@@ -17,9 +17,18 @@ class ApiError extends Error {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('nwis_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
+    headers: { ...headers, ...options?.headers },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -150,4 +159,29 @@ export function createRealtimeWebSocket(
   ws.onerror = onError || ((e) => console.error('WS error:', e));
   ws.onclose = onClose || (() => console.log('WS closed'));
   return ws;
+}
+
+// ── Report Generation ──
+export async function generateReport(params: {
+  lat: number; lon: number; radius_km: number; total_depth: number;
+}): Promise<void> {
+  const res = await fetch(`${API_BASE}/reports/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
+    throw new ApiError(detail || res.statusText, res.status);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'nwis_assessment_report.pdf';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }

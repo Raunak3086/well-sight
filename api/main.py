@@ -743,7 +743,7 @@ def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0):
     OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
     OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)
     OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
-    WITH w,
+    WITH w, target_point,
          collect(DISTINCT {
            type: e.type, depth_m: e.depth_m, npt_hours: e.npt_hours,
            description: e.description, mud_weight_ppg: e.mud_weight_ppg

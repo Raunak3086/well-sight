@@ -36,8 +36,13 @@ export default function ChatPage() {
     setLoading(true)
     
     try {
-      const scopeParams = useScope ? { lat: Number(lat), lon: Number(lon), radius: Number(radius) } : undefined
-      const response = await chatQuery(text, scopeParams)
+      const params: Parameters<typeof chatQuery>[0] = { query: text }
+      if (useScope) {
+        params.lat = Number(lat)
+        params.lon = Number(lon)
+        params.radius_km = Number(radius)
+      }
+      const response = await chatQuery(params)
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: response.answer,
@@ -45,7 +50,8 @@ export default function ChatPage() {
         scope: useScope ? `${radius}km around ${lat}, ${lon}` : 'Global'
       }])
     } catch (err: any) {
-      setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${err.message}` }])
+      const errMsg = typeof err?.message === 'string' ? err.message : (typeof err === 'string' ? err : 'Something went wrong')
+      setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${errMsg}` }])
     } finally {
       setLoading(false)
     }
