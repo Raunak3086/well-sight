@@ -23,14 +23,14 @@ export default function RealTimePage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
 
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (running) {
       interval = setInterval(async () => {
         try {
-          const snap = await getRealtimeSnapshot(wellId);
-          setSnapshot(snap);
-          setHistory(prev => [...prev.slice(-49), snap]);
-          const activeAlerts = await getActiveAlerts(wellId);
+          const snap = await getRealtimeSnapshot();
+          setSnapshot(snap.data);
+          setHistory(prev => [...prev.slice(-49), snap.data]);
+          const activeAlerts = await getActiveAlerts();
           setAlerts(activeAlerts);
         } catch (e) {
           console.error(e);
@@ -41,13 +41,13 @@ export default function RealTimePage() {
   }, [running, wellId]);
 
   const handleStart = async () => {
-    await startSimulator(wellId, parseFloat(targetDepth));
+    await startSimulator({ well_id: wellId, target_depth: parseFloat(targetDepth) });
     setRunning(true);
     setHistory([]);
   };
 
   const handleStop = async () => {
-    await stopSimulator(wellId);
+    await stopSimulator();
     setRunning(false);
   };
 
@@ -83,12 +83,12 @@ export default function RealTimePage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 flex flex-col gap-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              <GaugeCard title="ROP" value={snapshot?.rop ?? 0} unit="m/hr" min={0} max={50} warnLevel={40} criticalLevel={45} />
-              <GaugeCard title="WOB" value={snapshot?.wob ?? 0} unit="klbs" min={0} max={100} warnLevel={80} criticalLevel={90} />
+              <GaugeCard title="ROP" value={snapshot?.rop_m_hr ?? 0} unit="m/hr" min={0} max={50} warnLevel={40} criticalLevel={45} />
+              <GaugeCard title="WOB" value={snapshot?.wob_klb ?? 0} unit="klbs" min={0} max={100} warnLevel={80} criticalLevel={90} />
               <GaugeCard title="RPM" value={snapshot?.rpm ?? 0} unit="rev/min" min={0} max={200} warnLevel={160} criticalLevel={180} />
-              <GaugeCard title="Torque" value={snapshot?.torque ?? 0} unit="kNm" min={0} max={30} warnLevel={22} criticalLevel={26} />
-              <GaugeCard title="Mud Wt" value={snapshot?.mudWeight ?? 0} unit="ppg" min={8} max={18} warnLevel={15} criticalLevel={17} />
-              <GaugeCard title="Flow" value={snapshot?.flowRate ?? 0} unit="gpm" min={0} max={1000} warnLevel={800} criticalLevel={900} />
+              <GaugeCard title="Torque" value={snapshot?.torque_kft_lb ?? 0} unit="kft-lb" min={0} max={30} warnLevel={22} criticalLevel={26} />
+              <GaugeCard title="Mud Wt" value={snapshot?.mud_weight_in_ppg ?? 0} unit="ppg" min={8} max={18} warnLevel={15} criticalLevel={17} />
+              <GaugeCard title="Flow" value={snapshot?.flow_rate_gpm ?? 0} unit="gpm" min={0} max={1000} warnLevel={800} criticalLevel={900} />
             </div>
 
             <ChartContainer title="Drilling Progress (Depth vs Time)">
@@ -102,7 +102,7 @@ export default function RealTimePage() {
                       contentStyle={{ backgroundColor: '#fff', border: '1px solid #E2E8F0', borderRadius: '8px' }}
                       labelFormatter={(t) => new Date(t).toLocaleTimeString()} 
                     />
-                    <Line type="monotone" dataKey="depth" stroke="#2563EB" strokeWidth={2} dot={false} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="depth_m" stroke="#2563EB" strokeWidth={2} dot={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -116,7 +116,7 @@ export default function RealTimePage() {
                 {alerts.length === 0 ? (
                   <div className="text-center text-muted mt-10">No active alerts. System nominal.</div>
                 ) : (
-                  alerts.map(alert => <AlertCard key={alert.id} alert={alert} />)
+                  alerts.map(alert => <AlertCard key={alert.alert_id} alert={alert} />)
                 )}
               </CardBody>
             </Card>
@@ -127,7 +127,7 @@ export default function RealTimePage() {
           <CardBody className="p-4 flex flex-wrap items-center justify-between gap-4 bg-slate-50 border-t border-default-border">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-muted">Current Depth:</span>
-              <span className="text-lg font-bold text-heading">{snapshot ? snapshot.depth.toFixed(1) : '--'} m</span>
+              <span className="text-lg font-bold text-heading">{snapshot ? snapshot.depth_m.toFixed(1) : '--'} m</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-muted">Formation:</span>

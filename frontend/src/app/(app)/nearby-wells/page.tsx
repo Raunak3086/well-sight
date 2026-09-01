@@ -257,8 +257,7 @@ export default function NearbyWellsPage() {
                   <div className="flex items-center gap-2">
                     <SearchInput 
                       placeholder="Search wells by name..." 
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onSearch={setSearchQuery}
                       className="flex-1"
                     />
                     <Select 

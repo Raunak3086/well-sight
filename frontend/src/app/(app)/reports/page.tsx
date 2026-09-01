@@ -20,7 +20,12 @@ export default function ReportsPage() {
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      await generateReport(parseFloat(lat), parseFloat(lon), parseFloat(radius), parseFloat(depth));
+      await generateReport({
+        lat: parseFloat(lat),
+        lon: parseFloat(lon),
+        radius_km: parseFloat(radius),
+        total_depth: parseFloat(depth),
+      });
       alert("Report generated successfully!");
     } catch (e) {
       console.error(e);
