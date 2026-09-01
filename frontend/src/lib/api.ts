@@ -63,7 +63,20 @@ export async function chatQuery(params: {
 export async function ingestDocument(file: File): Promise<{ message: string; doc_id: string }> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await fetch(`${API_BASE}/ingest`, { method: 'POST', body: formData });
+  
+  const headers: Record<string, string> = {};
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('nwis_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+
+  const res = await fetch(`${API_BASE}/ingest`, { 
+    method: 'POST', 
+    body: formData,
+    headers
+  });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;

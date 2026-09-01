@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 export default function IngestPage() {
   const [status, setStatus] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const checkStatus = async () => {
@@ -25,13 +26,26 @@ export default function IngestPage() {
     return () => clearInterval(int);
   }, []);
 
-  const handleUploadClick = async () => {
+  const handleUploadClick = () => {
+    if (!uploading) {
+      fileInputRef.current?.click();
+    }
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
     setUploading(true);
+    setStatus(null); // Clear previous status on new upload
     try {
-      await ingestDocument({} as File);
+      await ingestDocument(file);
       setStatus({ status: 'processing', stage: 'parsing', progress: 10 });
+    } catch (e: any) {
+      setStatus({ status: 'failed', stage: 'parsing', error: e.message || 'Upload failed' });
     } finally {
       setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -64,9 +78,16 @@ export default function IngestPage() {
                 onClick={handleUploadClick}
                 className={cn(
                   "border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-12 cursor-pointer transition-colors",
-                  uploading ? "border-primary/50 bg-blue-50/50" : "border-slate-300 hover:border-primary hover:bg-slate-50"
+                  uploading ? "border-primary/50 bg-blue-50/50 cursor-not-allowed" : "border-slate-300 hover:border-primary hover:bg-slate-50"
                 )}
               >
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  className="hidden"
+                  onChange={handleFileChange}
+                  accept=".pdf,.docx,.txt"
+                />
                 {uploading ? (
                   <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
                 ) : (
