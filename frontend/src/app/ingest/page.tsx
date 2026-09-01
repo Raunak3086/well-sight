@@ -37,14 +37,11 @@ export default function IngestPage() {
     setDocs(prev => [newDoc, ...prev])
 
     try {
-      const formData = new FormData()
-      formData.append('file', file)
+      const res = await ingestDocument(file as any)
       
-      const res = await ingestDocument(formData)
+      setDocs(prev => prev.map(d => d.id === docId ? { ...d, id: res.doc_id || docId, stage: 'Extracting' } : d))
       
-      setDocs(prev => prev.map(d => d.id === docId ? { ...d, id: res.document_id || docId, stage: 'Extracting' } : d))
-      
-      pollStatus(res.document_id || docId)
+      pollStatus(res.doc_id || docId)
       saveHistory(file.name)
     } catch (err: any) {
       setDocs(prev => prev.map(d => d.id === docId ? { ...d, stage: 'Failed', error: err.message } : d))

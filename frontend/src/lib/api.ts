@@ -57,7 +57,8 @@ export async function ingestDocument(file: File): Promise<{ message: string; doc
   const res = await fetch(`${API_BASE}/ingest`, { method: 'POST', body: formData });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.detail || res.statusText, res.status);
+    const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
+    throw new ApiError(detail || res.statusText, res.status);
   }
   return res.json();
 }

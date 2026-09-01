@@ -1,6 +1,7 @@
 import os
 import json
 import jsonschema
+from concurrent.futures import ThreadPoolExecutor
 from utils.llm_client import client, MODEL
 
 # Load schema
@@ -198,15 +199,24 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     if len(full_text) == 0:
         return None
 
+    # Prepare chunks
+    chunks = []
     i = 0
     while i < len(full_text):
         chunk = full_text[i:i + chunk_size]
-        res = extract_structured_data(chunk)
-        if res:
-            results_list.append(res)
+        chunks.append(chunk)
         if i + chunk_size >= len(full_text):
             break
         i += (chunk_size - overlap)
+        
+    print(f"[Pipeline] Found {len(chunks)} chunks. Extracting concurrently...")
+    
+    # Process chunks in parallel using up to 10 workers (API concurrent limit)
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = executor.map(extract_structured_data, chunks)
+        for res in futures:
+            if res:
+                results_list.append(res)
             
     structured_data = merge_extractions(results_list)
     
