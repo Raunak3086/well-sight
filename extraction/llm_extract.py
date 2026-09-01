@@ -10,7 +10,7 @@ SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
 with open(SCHEMA_PATH, 'r') as f:
     WELL_SCHEMA = json.load(f)
 
-def extract_structured_data(raw_text, max_retries=1):
+def extract_structured_data(raw_text, max_retries=3):
     """
     Calls LLM to extract structured data from raw text using JSON schema.
     Validates output and retries if needed.
@@ -19,6 +19,7 @@ def extract_structured_data(raw_text, max_retries=1):
     You are an expert drilling engineer and data extractor. 
     Extract the well information from the provided text and format it EXACTLY according to the JSON schema.
     If a field is missing in the text, omit it if it's optional, or provide a reasonable default/null if required.
+    IMPORTANT: Return ONLY a valid JSON object matching the schema. Do not include markdown formatting like ```json, and do not wrap it in a function call object.
     """
     
     prompt = f"Extract well data from the following text:\n\n{raw_text}"
@@ -49,6 +50,8 @@ def extract_structured_data(raw_text, max_retries=1):
             if message.tool_calls:
                 tool_call = message.tool_calls[0]
                 extracted_json = json.loads(tool_call.function.arguments)
+                if "parameters" in extracted_json and "name" in extracted_json:
+                    extracted_json = extracted_json["parameters"]
             elif message.content:
                 # Sometimes the model puts the JSON directly in the content
                 try:
@@ -59,6 +62,8 @@ def extract_structured_data(raw_text, max_retries=1):
                     if start_idx != -1 and end_idx != -1:
                         json_str = content[start_idx:end_idx+1]
                         extracted_json = json.loads(json_str)
+                        if "parameters" in extracted_json and "name" in extracted_json:
+                            extracted_json = extracted_json["parameters"]
                     else:
                         extracted_json = json.loads(content)
                 except Exception as e:
@@ -126,12 +131,12 @@ def merge_extractions(results_list):
     
     events_seen = set()
     merged_events = []
-    for ev in merged.get("events", []):
-        key = (ev.get("type"), ev.get("depth_m"))
+    for ev in merged.get("drilling_events", []):
+        key = (ev.get("event_type"), ev.get("depth_m"))
         if key not in events_seen:
             events_seen.add(key)
             merged_events.append(ev)
-    merged["events"] = merged_events
+    merged["drilling_events"] = merged_events
     
     formations_seen = set()
     merged_formations = []
@@ -151,11 +156,11 @@ def merge_extractions(results_list):
         merged_lessons = []
     
     for res in results_list[1:]:
-        for ev in res.get("events", []):
-            key = (ev.get("type"), ev.get("depth_m"))
+        for ev in res.get("drilling_events", []):
+            key = (ev.get("event_type"), ev.get("depth_m"))
             if key not in events_seen:
                 events_seen.add(key)
-                merged["events"].append(ev)
+                merged["drilling_events"].append(ev)
                 
         for f in res.get("formations", []):
             key = (f.get("name"), f.get("top_depth_m"))
