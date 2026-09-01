@@ -6,25 +6,35 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ingestDocument, getPipelineStatus } from '@/lib/api';
+import type { PipelineStatus } from '@/lib/types';
 import { UploadCloud, File, CheckCircle2, Loader2, AlertCircle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export default function IngestPage() {
-  const [status, setStatus] = useState<any>(null);
+  const [status, setStatus] = useState<PipelineStatus | null>(null);
+  const [docId, setDocId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!docId) return;
+
     const checkStatus = async () => {
       try {
-        const res = await getPipelineStatus('latest');
+        const res = await getPipelineStatus(docId);
         setStatus(res);
-      } catch (e) {}
+      } catch (e: any) {
+        setStatus({
+          status: 'error',
+          stage: 'Queued',
+          error: e.message || 'Could not retrieve the document processing status.',
+        });
+      }
     };
     checkStatus();
     const int = setInterval(checkStatus, 5000);
     return () => clearInterval(int);
-  }, []);
+  }, [docId]);
 
   const handleUploadClick = () => {
     if (!uploading) {
@@ -38,11 +48,13 @@ export default function IngestPage() {
 
     setUploading(true);
     setStatus(null); // Clear previous status on new upload
+    setDocId(null);
     try {
-      await ingestDocument(file);
-      setStatus({ status: 'processing', stage: 'parsing', progress: 10 });
+      const result = await ingestDocument(file);
+      setDocId(result.doc_id);
+      setStatus({ status: 'pending', stage: 'Queued', progress: 0 });
     } catch (e: any) {
-      setStatus({ status: 'failed', stage: 'parsing', error: e.message || 'Upload failed' });
+      setStatus({ status: 'error', stage: 'Queued', error: e.message || 'Upload failed' });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -50,15 +62,18 @@ export default function IngestPage() {
   };
 
   const stages = [
-    { id: 'parsing', label: 'Parsing PDF' },
-    { id: 'extraction', label: 'Data Extraction' },
-    { id: 'embedding', label: 'Vector Embedding' },
-    { id: 'completed', label: 'Completed' },
+    { id: 'Queued', label: 'Queued' },
+    { id: 'Parsing Document', label: 'Parsing document' },
+    { id: 'LLM Data Extraction', label: 'Data extraction' },
+    { id: 'Loading to Graph DB', label: 'Loading graph' },
+    { id: 'Updating Vector Index', label: 'Updating search index' },
+    { id: 'Training Risk Model', label: 'Training risk model' },
+    { id: 'Pipeline Complete', label: 'Completed' },
   ];
 
   const getStageState = (stageId: string, currentStatus: string, currentStage: string) => {
-    if (currentStatus === 'completed') return 'done';
-    if (currentStatus === 'failed') return stageId === currentStage ? 'error' : 'pending';
+    if (currentStatus === 'done') return 'done';
+    if (currentStatus === 'error') return stageId === currentStage ? 'error' : 'pending';
     const stageIndex = stages.findIndex(s => s.id === stageId);
     const currentIndex = stages.findIndex(s => s.id === currentStage);
     if (stageIndex < currentIndex) return 'done';
@@ -86,7 +101,7 @@ export default function IngestPage() {
                   ref={fileInputRef}
                   className="hidden"
                   onChange={handleFileChange}
-                  accept=".pdf,.docx,.txt"
+                  accept=".pdf,.csv"
                 />
                 {uploading ? (
                   <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
@@ -96,7 +111,7 @@ export default function IngestPage() {
                 <h3 className="text-lg font-semibold text-heading mb-1">
                   {uploading ? 'Uploading document...' : 'Click or drag files to upload'}
                 </h3>
-                <p className="text-sm text-muted">Supports PDF, DOCX, TXT up to 50MB</p>
+                <p className="text-sm text-muted">Supports PDF and CSV up to 100MB</p>
                 <div className="mt-6 flex gap-2">
                   <Button variant="secondary" size="sm" disabled={uploading}>Browse Files</Button>
                 </div>
@@ -111,7 +126,7 @@ export default function IngestPage() {
                 <div className="relative flex justify-between items-center mb-8">
                   <div className="absolute left-0 right-0 top-1/2 h-0.5 bg-slate-100 -z-10" />
                   {stages.map((stage) => {
-                    const state = getStageState(stage.id, status.status, status.stage);
+                    const state = getStageState(stage.id, status.status, status.stage || 'Queued');
                     return (
                       <div key={stage.id} className="flex flex-col items-center gap-2 bg-white px-2">
                         <div className={cn(
@@ -132,9 +147,9 @@ export default function IngestPage() {
                     );
                   })}
                 </div>
-                {status.status === 'processing' && (
+                {!['done', 'error'].includes(status.status) && (
                   <div className="w-full bg-slate-100 rounded-full h-2">
-                    <div className="bg-primary h-2 rounded-full transition-all duration-500" style={{ width: `${status.progress}%` }} />
+                    <div className="bg-primary h-2 rounded-full transition-all duration-500" style={{ width: `${Math.min((status.progress || 0) * 100, 100)}%` }} />
                   </div>
                 )}
                 {status.error && (
