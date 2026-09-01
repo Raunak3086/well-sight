@@ -14,6 +14,26 @@ NEO4J_PASSWORD = os.environ.get("NEO4J_PASSWORD", "password")
 def get_driver():
     return GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
 
+
+def ensure_indexes():
+    """Creates indexes and constraints on startup for query performance."""
+    driver = get_driver()
+    index_queries = [
+        "CREATE INDEX well_id_index IF NOT EXISTS FOR (w:Well) ON (w.well_id)",
+        "CREATE INDEX well_lat_index IF NOT EXISTS FOR (w:Well) ON (w.lat)",
+        "CREATE INDEX well_lon_index IF NOT EXISTS FOR (w:Well) ON (w.lon)",
+        "CREATE INDEX event_type_index IF NOT EXISTS FOR (e:Event) ON (e.type)",
+        "CREATE INDEX formation_name_index IF NOT EXISTS FOR (f:Formation) ON (f.name)",
+    ]
+    try:
+        with driver.session() as session:
+            for q in index_queries:
+                session.run(q)
+        print("Neo4j indexes ensured.")
+    except Exception as e:
+        print(f"Warning: Could not create indexes: {e}")
+
+
 def load_well_to_graph(structured_data):
     """Loads a structured JSON record into Neo4j using Cypher MERGE statements."""
     try:
@@ -25,7 +45,7 @@ def load_well_to_graph(structured_data):
             lon = structured_data.get("longitude") or 0.0
             total_depth = structured_data.get("total_depth_m") or 0.0
 
-            # Create/Merge Well Node
+            # Create/Merge Well Node — now includes new schema fields
             well_query = """
             MERGE (w:Well {well_id: $well_id})
             SET w.name = $well_name,
@@ -33,7 +53,11 @@ def load_well_to_graph(structured_data):
                 w.lat = $lat,
                 w.lon = $lon,
                 w.spud_date = $spud_date,
-                w.total_depth_m = $total_depth_m
+                w.total_depth_m = $total_depth_m,
+                w.wellbore_trajectory = $wellbore_trajectory,
+                w.rig_type = $rig_type,
+                w.pore_pressure_ppg = $pore_pressure_ppg,
+                w.fracture_gradient_ppg = $fracture_gradient_ppg
             """
             session.run(well_query,
                         well_id=structured_data.get("well_id"),
@@ -42,7 +66,11 @@ def load_well_to_graph(structured_data):
                         lat=lat,
                         lon=lon,
                         spud_date=structured_data.get("spud_date", ""),
-                        total_depth_m=total_depth)
+                        total_depth_m=total_depth,
+                        wellbore_trajectory=structured_data.get("wellbore_trajectory", ""),
+                        rig_type=structured_data.get("rig_type", ""),
+                        pore_pressure_ppg=structured_data.get("pore_pressure_ppg") or 0.0,
+                        fracture_gradient_ppg=structured_data.get("fracture_gradient_ppg") or 0.0)
 
             # Formations
             for form in structured_data.get("formations", []):
@@ -73,11 +101,13 @@ def load_well_to_graph(structured_data):
                 ON CREATE SET
                     e.description = $description,
                     e.mud_weight_ppg = $mud_weight_ppg,
-                    e.npt_hours = $npt_hours
+                    e.npt_hours = $npt_hours,
+                    e.severity = $severity
                 ON MATCH SET
                     e.description = $description,
                     e.mud_weight_ppg = $mud_weight_ppg,
-                    e.npt_hours = $npt_hours
+                    e.npt_hours = $npt_hours,
+                    e.severity = $severity
                 MERGE (w)-[:EXPERIENCED]->(e)
                 """
                 session.run(event_query,
@@ -86,7 +116,26 @@ def load_well_to_graph(structured_data):
                             depth_m=event.get("depth_m", 0.0),
                             description=event.get("description", ""),
                             mud_weight_ppg=event.get("mud_weight_ppg", 0.0),
-                            npt_hours=event.get("npt_hours", 0.0))
+                            npt_hours=event.get("npt_hours", 0.0),
+                            severity=event.get("severity", ""))
+
+            # Casing program — new schema field
+            for casing in structured_data.get("casing_program", []):
+                casing_query = """
+                MATCH (w:Well {well_id: $well_id})
+                MERGE (c:Casing {
+                    well_id: $well_id,
+                    casing_type: $casing_type
+                })
+                SET c.setting_depth_m = $setting_depth_m,
+                    c.size_inches = $size_inches
+                MERGE (w)-[:HAS_CASING]->(c)
+                """
+                session.run(casing_query,
+                            well_id=structured_data.get("well_id"),
+                            casing_type=casing.get("casing_type", "unknown"),
+                            setting_depth_m=casing.get("setting_depth_m", 0.0),
+                            size_inches=casing.get("size_inches", 0.0))
 
             # Equipment
             for eq in structured_data.get("equipment", []):

@@ -8,6 +8,23 @@
     "longitude": {"type": "number"},
     "spud_date": {"type": "string", "format": "date"},
     "total_depth_m": {"type": "number"},
+    "wellbore_trajectory": {
+      "type": "string",
+      "enum": ["vertical", "directional", "horizontal", "ERD"],
+      "description": "Well trajectory type"
+    },
+    "rig_type": {
+      "type": "string",
+      "description": "Rig type used (e.g. land rig, jack-up, semi-sub)"
+    },
+    "pore_pressure_ppg": {
+      "type": "number",
+      "description": "Estimated pore pressure at total depth in ppg"
+    },
+    "fracture_gradient_ppg": {
+      "type": "number",
+      "description": "Estimated fracture gradient in ppg"
+    },
     "formations": {
       "type": "array",
       "items": {
@@ -30,10 +47,31 @@
           "event_type": {"type": "string", "enum": ["kick", "loss_circulation", "stuck_pipe", "blowout", "NPT", "other"]},
           "description": {"type": "string"},
           "mud_weight_ppg": {"type": "number"},
-          "npt_hours": {"type": "number"}
+          "npt_hours": {"type": "number"},
+          "severity": {
+            "type": "string",
+            "enum": ["minor", "moderate", "severe"],
+            "description": "Severity of the drilling event"
+          }
         },
         "required": ["depth_m", "event_type"]
       }
+    },
+    "casing_program": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "casing_type": {
+            "type": "string",
+            "description": "Type of casing (e.g. conductor, surface, intermediate, production, liner)"
+          },
+          "setting_depth_m": {"type": "number"},
+          "size_inches": {"type": "number"}
+        },
+        "required": ["casing_type"]
+      },
+      "description": "Casing strings used in the well"
     },
     "equipment": {
       "type": "array",

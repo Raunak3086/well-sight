@@ -8,12 +8,12 @@ import pandas as pd
 # Import our modules
 from ingestion.router import process_document
 from extraction.llm_extract import process_raw_json
-from graph.loader import load_well_to_graph
+from graph.loader import load_well_to_graph, ensure_indexes
 from graph.offset_edges import compute_offset_edges
 from search.faiss_index import FAISSIndex, build_index_from_structured
 from geo.map_view import (generate_offset_map, get_nearby_well_ids,
                           compute_offset_stats)
-from ml.train_rf import predict_risk, train_risk_model
+from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
 from ml.build_features import build_feature_table
 from openai import OpenAI
 from dotenv import load_dotenv
@@ -41,6 +41,12 @@ else:
 search_index = FAISSIndex()
 search_index.load()
 
+# Ensure Neo4j indexes on startup
+try:
+    ensure_indexes()
+except Exception:
+    pass  # Graceful if Neo4j not available yet
+
 
 # ── Pydantic models ─────────────────────────────────────────────────────────
 
@@ -64,6 +70,11 @@ class LocationQuery(BaseModel):
     lon: float
     radius_km: float = 10.0
     total_depth: float = 3000.0
+    # New user-provided inputs for enhanced risk prediction
+    target_formation: Optional[str] = None
+    planned_mud_weight_ppg: Optional[float] = None
+    well_trajectory: Optional[str] = None          # vertical/directional/horizontal/ERD
+    num_casing_strings: Optional[int] = None
 
 
 # ── Background pipeline ─────────────────────────────────────────────────────
@@ -121,6 +132,10 @@ def pipeline_task(file_path: str):
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
+@app.get("/")
+def read_root():
+    return {"status": "NWIS API is running. Please interact via the Streamlit frontend."}
+
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks,
                           file: UploadFile = File(...)):
@@ -140,52 +155,79 @@ def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# NEW — Location-Aware Risk Assessment
-# Merges Map + Risk: auto-discovers nearby wells & computes offset stats
+# Location-Aware Risk Assessment (ENHANCED)
+# Merges Map + Risk: auto-discovers nearby wells & computes enriched offset stats
 # ─────────────────────────────────────────────────────────────────────────────
 
 @app.post("/assess_location")
 def assess_location(req: LocationQuery):
     """
-    Unified location assessment endpoint.
+    Unified location assessment endpoint (enhanced).
 
     1. Finds nearby wells within radius_km of (lat, lon)
     2. Generates a Folium map
-    3. Computes offset stats from those wells' events
-    4. Runs ML risk prediction using computed features + user-supplied total_depth
-    5. Returns everything together
+    3. Computes enriched offset stats (18 metrics) from nearby wells' events
+    4. Merges user-provided inputs with auto-computed features
+    5. Runs ML risk prediction or falls back to weighted scoring heuristic
+    6. Identifies top risk factors contributing to the prediction
+    7. Returns everything together
     """
     # Step 1-2: generate map + get nearby wells
     m, nearby_wells = generate_offset_map(req.lat, req.lon, req.radius_km)
     map_html = m.get_root().render()
 
-    # Step 3: compute offset statistics from real nearby data
+    # Step 3: compute enriched offset statistics from real nearby data
     stats = compute_offset_stats(nearby_wells)
 
-    # Step 4: run ML prediction (graceful if model not trained yet)
+    # Step 4: build full feature dict merging auto-computed + user-supplied
+    # Encode trajectory
+    trajectory_map = {'vertical': 0, 'directional': 1, 'horizontal': 2, 'ERD': 3}
+    trajectory_encoded = trajectory_map.get(req.well_trajectory or '', 0)
+
     features = {
-        "total_depth":       req.total_depth,
-        "num_offset_wells":  stats["num_offset_wells"],
-        "num_offset_kicks":  stats["num_offset_kicks"],
-        "num_offset_losses": stats["num_offset_losses"],
-        "avg_offset_npt":    stats["avg_offset_npt"],
+        # Original features
+        "total_depth":                  req.total_depth,
+        "num_offset_wells":             stats["num_offset_wells"],
+        "num_offset_kicks":             stats["num_offset_kicks"],
+        "num_offset_losses":            stats["num_offset_losses"],
+        "avg_offset_npt":               stats["avg_offset_npt"],
+        # New auto-computed features
+        "num_offset_stuck_pipe":        stats["num_offset_stuck_pipe"],
+        "num_offset_blowouts":          stats["num_offset_blowouts"],
+        "max_offset_mud_weight":        stats["max_offset_mud_weight"],
+        "min_offset_mud_weight":        stats["min_offset_mud_weight"],
+        "mud_weight_range":             stats["mud_weight_range"],
+        "max_offset_event_depth":       stats["max_offset_event_depth"],
+        "total_offset_npt":             stats["total_offset_npt_hours"],
+        "num_offset_events_total":      stats["num_offset_events_total"],
+        "num_formations_avg":           stats["num_formations_avg"],
+        "has_reactive_shale":           int(stats["has_reactive_shale"]),
+        "num_equipment_avg":            stats["num_equipment_avg"],
+        "nearest_offset_distance_km":   stats["nearest_offset_distance_km"],
+        "offset_distance_weighted_risk": stats["offset_distance_weighted_risk"],
+        # Derived
+        "event_depth_ratio":            (stats["max_offset_event_depth"] / req.total_depth
+                                         if req.total_depth > 0 else 0.0),
+        # User-supplied (with defaults)
+        "trajectory_encoded":           trajectory_encoded,
+        "pore_pressure_ppg":            0.0,  # from graph if available
+        "fracture_gradient_ppg":        0.0,  # from graph if available
+        "num_casing_strings":           req.num_casing_strings or 0,
+        "num_equipment":                0,
+        "num_target_formations":        0,
     }
 
+    # Step 5: run ML prediction (graceful if model not trained yet)
     risk_prediction = predict_risk(features)
 
-    # If model not trained, provide a rule-based fallback
+    # If model not trained, use weighted scoring heuristic
     if "error" in risk_prediction:
-        # Simple heuristic: if any kicks or >2 losses among nearby wells → High
-        has_kicks = stats["num_offset_kicks"] > 0
-        many_losses = stats["num_offset_losses"] > 2
-        risk_prediction = {
-            "high_risk_probability": None,
-            "predicted_npt_hours":   None,
-            "risk_category":         "High" if (has_kicks or many_losses) else "Low",
-            "note": "ML model not trained yet — using rule-based heuristic.",
-        }
+        risk_prediction = _heuristic_risk_assessment(stats, req)
 
-    # Sanitize nearby wells for JSON response (remove npt_list internal field)
+    # Step 6: identify risk factors
+    risk_factors = _compute_risk_factors(stats, req)
+
+    # Sanitize nearby wells for JSON response
     wells_response = []
     for w in nearby_wells:
         wells_response.append({
@@ -203,7 +245,165 @@ def assess_location(req: LocationQuery):
         "offset_stats":    stats,
         "features_used":   features,
         "risk_prediction": risk_prediction,
+        "risk_factors":    risk_factors,
     }
+
+
+def _heuristic_risk_assessment(stats, req):
+    """Multi-factor weighted scoring heuristic when ML model is unavailable.
+
+    Replaces the old simplistic 'any kick OR >2 losses -> High' with a
+    nuanced weighted scoring system considering all available data.
+    """
+    score = 0
+    max_score = 0  # Track maximum possible score for probability estimation
+
+    # Kick history (high impact)
+    max_score += 30
+    if stats["num_offset_kicks"] > 0:
+        score += 30
+
+    # Loss history
+    max_score += 20
+    if stats["num_offset_losses"] > 2:
+        score += 20
+    elif stats["num_offset_losses"] > 0:
+        score += 10
+
+    # Stuck pipe history (very expensive hazard)
+    max_score += 25
+    if stats["num_offset_stuck_pipe"] > 0:
+        score += 25
+
+    # Blowout history (catastrophic risk)
+    max_score += 40
+    if stats["num_offset_blowouts"] > 0:
+        score += 40
+
+    # High average NPT
+    max_score += 15
+    if stats["avg_offset_npt"] > 48:
+        score += 15
+    elif stats["avg_offset_npt"] > 24:
+        score += 8
+
+    # Deep well risk
+    max_score += 10
+    if req.total_depth > 3000:
+        score += 10
+    elif req.total_depth > 2000:
+        score += 5
+
+    # Troublesome lithology
+    max_score += 10
+    if stats.get("has_reactive_shale"):
+        score += 10
+
+    # Narrow mud weight window
+    max_score += 10
+    if 0 < stats.get("mud_weight_range", 0) < 0.5:
+        score += 10
+
+    # High event density
+    max_score += 10
+    if stats["num_offset_events_total"] > 5:
+        score += 10
+
+    # Determine risk category (3-tier)
+    if score >= 60:
+        risk_category = "High"
+    elif score >= 30:
+        risk_category = "Medium"
+    else:
+        risk_category = "Low"
+
+    # Estimate pseudo-probability from score
+    pseudo_prob = score / max_score if max_score > 0 else 0.0
+
+    return {
+        "high_risk_probability": None,
+        "predicted_npt_hours":   None,
+        "risk_category":         risk_category,
+        "heuristic_score":       score,
+        "heuristic_max_score":   max_score,
+        "heuristic_confidence":  round(pseudo_prob, 2),
+        "note": "ML model not trained yet — using weighted scoring heuristic.",
+    }
+
+
+def _compute_risk_factors(stats, req):
+    """Identifies and ranks the top risk factors based on offset data."""
+    factors = []
+
+    if stats["num_offset_kicks"] > 0:
+        factors.append({
+            "factor": "Kick History",
+            "severity": "high",
+            "detail": f"{stats['num_offset_kicks']} kick event(s) in nearby wells",
+        })
+
+    if stats["num_offset_blowouts"] > 0:
+        factors.append({
+            "factor": "Blowout History",
+            "severity": "critical",
+            "detail": f"{stats['num_offset_blowouts']} blowout event(s) — extreme caution required",
+        })
+
+    if stats["num_offset_stuck_pipe"] > 0:
+        factors.append({
+            "factor": "Stuck Pipe Risk",
+            "severity": "high",
+            "detail": f"{stats['num_offset_stuck_pipe']} stuck pipe event(s) in offset wells",
+        })
+
+    if stats["num_offset_losses"] > 0:
+        severity = "high" if stats["num_offset_losses"] > 2 else "medium"
+        factors.append({
+            "factor": "Lost Circulation",
+            "severity": severity,
+            "detail": f"{stats['num_offset_losses']} loss event(s) in nearby wells",
+        })
+
+    if stats.get("has_reactive_shale"):
+        factors.append({
+            "factor": "Reactive Shale",
+            "severity": "medium",
+            "detail": "Offset wells penetrated reactive shale/clay formations",
+        })
+
+    if stats.get("mud_weight_range", 0) > 0 and stats["mud_weight_range"] < 0.5:
+        factors.append({
+            "factor": "Narrow Mud Window",
+            "severity": "medium",
+            "detail": f"Mud weight range of only {stats['mud_weight_range']:.1f} ppg in offset wells",
+        })
+
+    if req.total_depth > 3000:
+        factors.append({
+            "factor": "Deep Well",
+            "severity": "medium",
+            "detail": f"Target depth {req.total_depth:.0f}m increases complexity",
+        })
+
+    if stats["avg_offset_npt"] > 24:
+        factors.append({
+            "factor": "High NPT Area",
+            "severity": "high" if stats["avg_offset_npt"] > 48 else "medium",
+            "detail": f"Average {stats['avg_offset_npt']:.1f} hours NPT in nearby wells",
+        })
+
+    if stats["num_offset_wells"] == 0:
+        factors.append({
+            "factor": "No Offset Data",
+            "severity": "medium",
+            "detail": "No nearby wells found — limited data confidence",
+        })
+
+    # Sort by severity
+    severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+    factors.sort(key=lambda f: severity_order.get(f["severity"], 99))
+
+    return factors
 
 
 # ─────────────────────────────────────────────────────────────────────────────

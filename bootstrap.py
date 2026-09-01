@@ -31,7 +31,7 @@ load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 from ingestion.router import process_document
 from extraction.llm_extract import process_raw_json
-from graph.loader import load_well_to_graph, process_directory
+from graph.loader import load_well_to_graph, process_directory, ensure_indexes
 from graph.offset_edges import compute_offset_edges
 from search.faiss_index import build_index_from_structured
 from ml.build_features import build_feature_table
@@ -86,6 +86,7 @@ def run_bootstrap():
     # ── Step 3: Load all structured files into Neo4j ────────────────
     print("\n[Step 3] Loading structured data into Neo4j knowledge graph ...")
     try:
+        ensure_indexes()
         process_directory(directory=STRUCTURED_DIR)
         print("  ✓ Graph loaded.")
     except Exception as e:

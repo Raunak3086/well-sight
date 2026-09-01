@@ -20,7 +20,7 @@ tab1, tab2, tab3 = st.tabs(
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# TAB 1 — Location Analysis  (merged Map + Risk)
+# TAB 1 — Location Analysis  (enhanced with new inputs and risk display)
 # ═══════════════════════════════════════════════════════════════════════════
 with tab1:
     st.header("Location Analysis")
@@ -37,6 +37,41 @@ with tab1:
         radius = st.slider("Search Radius (km)",     1.0, 50.0, 10.0, key="la_rad")
         depth  = st.number_input("Total Depth (m)",  value=3000.0,   key="la_dep")
 
+        st.divider()
+        st.subheader("🔧 Well Parameters")
+        st.caption("Optional — improves risk prediction accuracy")
+
+        target_formation = st.selectbox(
+            "Target Formation",
+            options=["", "sandstone", "shale", "limestone", "carbonate",
+                     "dolomite", "other"],
+            index=0,
+            key="la_formation",
+            help="Primary formation type at target depth"
+        )
+
+        mud_weight = st.number_input(
+            "Planned Mud Weight (ppg)",
+            value=0.0, min_value=0.0, max_value=25.0, step=0.1,
+            key="la_mud",
+            help="Planned mud weight in pounds per gallon. Leave 0 for auto."
+        )
+
+        trajectory = st.selectbox(
+            "Well Trajectory",
+            options=["", "vertical", "directional", "horizontal", "ERD"],
+            index=0,
+            key="la_traj",
+            help="Planned wellbore trajectory type"
+        )
+
+        casing_strings = st.number_input(
+            "Number of Casing Strings",
+            value=0, min_value=0, max_value=10, step=1,
+            key="la_casing",
+            help="Number of planned casing strings. Leave 0 for auto."
+        )
+
         analyze_btn = st.button("🔍 Analyze Location", type="primary",
                                 use_container_width=True)
 
@@ -51,10 +86,22 @@ with tab1:
 
             with st.spinner("Analyzing location..."):
                 try:
-                    res = requests.post(f"{API_URL}/assess_location", json={
+                    payload = {
                         "lat": lat, "lon": lon,
-                        "radius_km": radius, "total_depth": depth
-                    })
+                        "radius_km": radius, "total_depth": depth,
+                    }
+                    # Add optional parameters only if user provided them
+                    if target_formation:
+                        payload["target_formation"] = target_formation
+                    if mud_weight > 0:
+                        payload["planned_mud_weight_ppg"] = mud_weight
+                    if trajectory:
+                        payload["well_trajectory"] = trajectory
+                    if casing_strings > 0:
+                        payload["num_casing_strings"] = casing_strings
+
+                    res = requests.post(f"{API_URL}/assess_location",
+                                        json=payload)
                     res.raise_for_status()
                     data = res.json()
 
@@ -62,6 +109,7 @@ with tab1:
                     stats  = data.get("offset_stats", {})
                     risk   = data.get("risk_prediction", {})
                     feats  = data.get("features_used", {})
+                    risk_factors = data.get("risk_factors", [])
 
                     # ── Risk metrics row ─────────────────────────────────
                     st.subheader("📊 Risk Prediction")
@@ -73,21 +121,38 @@ with tab1:
                     if risk.get("high_risk_probability") is not None:
                         m1.metric("Risk Probability",
                                   f"{risk['high_risk_probability']:.1%}")
+                    elif risk.get("heuristic_confidence") is not None:
+                        m1.metric("Heuristic Score",
+                                  f"{risk['heuristic_score']}/{risk['heuristic_max_score']}")
                     else:
                         m1.metric("Risk Probability", "N/A (no model)")
 
                     if risk.get("predicted_npt_hours") is not None:
-                        m2.metric("Predicted NPT", f"{risk['predicted_npt_hours']:.1f} hrs")
+                        m2.metric("Predicted NPT",
+                                  f"{risk['predicted_npt_hours']:.1f} hrs")
                     else:
                         m2.metric("Predicted NPT", "N/A")
 
                     cat = risk.get("risk_category", "Unknown")
                     if cat == "Low":
                         m3.success(f"✅ Risk: {cat}")
+                    elif cat == "Medium":
+                        m3.warning(f"🟡 Risk: {cat}")
                     else:
                         m3.error(f"🔴 Risk: {cat}")
 
-                    # ── Auto-computed features ───────────────────────────
+                    # ── Risk factors breakdown ────────────────────────────
+                    if risk_factors:
+                        st.subheader("⚠️ Risk Factors")
+                        for rf in risk_factors:
+                            severity = rf.get("severity", "medium")
+                            icon = {"critical": "🔴", "high": "🟠",
+                                    "medium": "🟡", "low": "🟢"}.get(
+                                        severity, "⚪")
+                            st.markdown(
+                                f"{icon} **{rf['factor']}** — {rf['detail']}")
+
+                    # ── Auto-computed features (original) ─────────────────
                     st.subheader("⚙️ Features Used (auto-computed)")
                     feat_cols = st.columns(5)
                     feat_labels = [
@@ -101,14 +166,44 @@ with tab1:
                         val = feats.get(key, stats.get(key, "—"))
                         col.metric(label, val)
 
+                    # ── New enriched features ─────────────────────────────
+                    st.subheader("🔬 Enhanced Offset Analysis")
+                    e_cols = st.columns(5)
+                    enhanced_labels = [
+                        ("Stuck Pipe", "num_offset_stuck_pipe"),
+                        ("Blowouts", "num_offset_blowouts"),
+                        ("Mud Wt Range (ppg)", "mud_weight_range"),
+                        ("Total NPT (hrs)", "total_offset_npt_hours"),
+                        ("Event Count", "num_offset_events_total"),
+                    ]
+                    for col, (label, key) in zip(e_cols, enhanced_labels):
+                        val = stats.get(key, feats.get(key, "—"))
+                        col.metric(label, val)
+
+                    e_cols2 = st.columns(5)
+                    enhanced_labels2 = [
+                        ("Avg Formations", "num_formations_avg"),
+                        ("Reactive Shale", "has_reactive_shale"),
+                        ("Max Event Depth", "max_offset_event_depth"),
+                        ("Nearest Well (km)", "nearest_offset_distance_km"),
+                        ("Dist-Weighted Risk", "offset_distance_weighted_risk"),
+                    ]
+                    for col, (label, key) in zip(e_cols2, enhanced_labels2):
+                        val = stats.get(key, feats.get(key, "—"))
+                        if isinstance(val, bool):
+                            val = "Yes ⚠️" if val else "No"
+                        col.metric(label, val)
+
                     # ── Feature importances chart ────────────────────────
                     try:
                         fi_res = requests.get(
                             f"{API_URL}/model/feature_importances")
                         fi_res.raise_for_status()
                         fi = pd.DataFrame(fi_res.json())
-                        st.subheader("📈 Feature Importance")
-                        st.bar_chart(data=fi, x='feature', y='importance')
+                        st.subheader("📈 Feature Importance (Top 10)")
+                        # Show top 10 features for readability
+                        fi_top = fi.head(10)
+                        st.bar_chart(data=fi_top, x='feature', y='importance')
                     except Exception:
                         pass  # silently skip if model not trained
 

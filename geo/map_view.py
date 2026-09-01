@@ -7,16 +7,36 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _fetch_wells_with_events():
-    """Fetches all wells and their event types from Neo4j."""
+    """Fetches all wells and their event types, mud weights, and formations
+    from Neo4j for enriched offset statistics."""
     driver = get_driver()
     query = """
     MATCH (w:Well)
     OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
-    WITH w, collect(e) AS event_nodes, collect(e.type) AS event_types
+    OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)
+    OPTIONAL MATCH (w)-[:USED]->(eq:Equipment)
+    OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
+    WITH w,
+         collect(DISTINCT e) AS event_nodes,
+         collect(DISTINCT e.type) AS event_types,
+         collect(DISTINCT f) AS formation_nodes,
+         count(DISTINCT eq) AS num_equipment,
+         count(DISTINCT c) AS num_casing_strings
     RETURN w.well_id AS id, w.name AS name,
            w.lat AS lat, w.lon AS lon,
+           w.total_depth_m AS total_depth_m,
+           w.wellbore_trajectory AS wellbore_trajectory,
+           w.pore_pressure_ppg AS pore_pressure_ppg,
+           w.fracture_gradient_ppg AS fracture_gradient_ppg,
            event_types AS events,
-           [ev IN event_nodes WHERE ev.npt_hours IS NOT NULL | ev.npt_hours] AS npt_list
+           [ev IN event_nodes WHERE ev.npt_hours IS NOT NULL | ev.npt_hours] AS npt_list,
+           [ev IN event_nodes WHERE ev.mud_weight_ppg IS NOT NULL AND ev.mud_weight_ppg > 0 | ev.mud_weight_ppg] AS mud_weights,
+           [ev IN event_nodes WHERE ev.depth_m IS NOT NULL | ev.depth_m] AS event_depths,
+           [ev IN event_nodes | ev.type] AS event_type_list,
+           [f IN formation_nodes | f.lithology] AS lithologies,
+           size(formation_nodes) AS num_formations,
+           num_equipment,
+           num_casing_strings
     """
     wells = []
     try:
@@ -51,36 +71,130 @@ def get_nearby_well_ids(target_lat, target_lon, radius_km=10.0):
 
 
 def compute_offset_stats(nearby_wells):
-    """Aggregates offset statistics from a list of nearby well dicts.
+    """Aggregates enriched offset statistics from a list of nearby well dicts.
 
-    Returns a dict with:
-        num_offset_wells, num_offset_kicks, num_offset_losses, avg_offset_npt
+    Returns a dict with original + new features:
+        Original: num_offset_wells, num_offset_kicks, num_offset_losses, avg_offset_npt
+        New: num_offset_stuck_pipe, num_offset_blowouts, max_offset_mud_weight,
+             min_offset_mud_weight, mud_weight_range, num_formations_avg,
+             has_reactive_shale, has_depleted_sand, max_offset_event_depth,
+             total_offset_npt_hours, num_offset_events_total,
+             nearest_offset_distance_km, num_equipment_avg,
+             offset_distance_weighted_risk
     """
     n_wells = len(nearby_wells)
     n_kicks = 0
     n_losses = 0
+    n_stuck_pipe = 0
+    n_blowouts = 0
     all_npt = []
+    all_mud_weights = []
+    all_event_depths = []
+    total_events = 0
+    total_formations = 0
+    total_equipment = 0
+    has_reactive_shale = False
+    has_depleted_sand = False
+    nearest_distance = None
+    distance_weighted_risk = 0.0
 
     for w in nearby_wells:
         events = w.get("events", [])
         events_clean = [e for e in events if e]
-        if "kick" in events_clean or "blowout" in events_clean:
-            n_kicks += 1
-        if "loss_circulation" in events_clean:
-            n_losses += 1
+        event_type_list = [e for e in w.get("event_type_list", []) if e]
 
-        # Collect NPT hours from the npt_list returned by the Cypher query
+        # Count events by type
+        for evt in event_type_list:
+            if evt == "kick":
+                n_kicks += 1
+            elif evt == "loss_circulation":
+                n_losses += 1
+            elif evt == "stuck_pipe":
+                n_stuck_pipe += 1
+            elif evt == "blowout":
+                n_blowouts += 1
+
+        total_events += len(event_type_list)
+
+        # Collect NPT hours
         for npt in (w.get("npt_list") or []):
             if npt is not None and npt > 0:
                 all_npt.append(npt)
 
+        # Collect mud weights
+        for mw in (w.get("mud_weights") or []):
+            if mw is not None and mw > 0:
+                all_mud_weights.append(mw)
+
+        # Collect event depths
+        for ed in (w.get("event_depths") or []):
+            if ed is not None and ed > 0:
+                all_event_depths.append(ed)
+
+        # Formation stats
+        num_f = w.get("num_formations", 0) or 0
+        total_formations += num_f
+
+        # Equipment stats
+        num_eq = w.get("num_equipment", 0) or 0
+        total_equipment += num_eq
+
+        # Lithology analysis
+        lithologies = [lit.lower() for lit in (w.get("lithologies") or []) if lit]
+        for lit in lithologies:
+            if "shale" in lit or "clay" in lit:
+                has_reactive_shale = True
+            if "sand" in lit:
+                # Check if this well also had losses (indicating depleted sand)
+                if "loss_circulation" in events_clean:
+                    has_depleted_sand = True
+
+        # Distance tracking
+        dist = w.get("distance", 0)
+        if nearest_distance is None or (dist > 0 and dist < nearest_distance):
+            nearest_distance = dist
+
+        # Inverse-distance-weighted risk score
+        # Each event on a nearby well contributes risk inversely proportional
+        # to the well's distance
+        if dist > 0:
+            weight = 1.0 / max(dist, 0.1)
+            well_risk_events = sum(1 for e in event_type_list
+                                   if e in ("kick", "loss_circulation",
+                                            "stuck_pipe", "blowout"))
+            distance_weighted_risk += weight * well_risk_events
+
+    # Compute aggregates
     avg_npt = sum(all_npt) / len(all_npt) if all_npt else 0.0
+    total_npt = sum(all_npt)
+    max_mud = max(all_mud_weights) if all_mud_weights else 0.0
+    min_mud = min(all_mud_weights) if all_mud_weights else 0.0
+    mud_range = max_mud - min_mud if all_mud_weights else 0.0
+    max_event_depth = max(all_event_depths) if all_event_depths else 0.0
+    avg_formations = total_formations / n_wells if n_wells > 0 else 0.0
+    avg_equipment = total_equipment / n_wells if n_wells > 0 else 0.0
 
     return {
+        # Original features
         "num_offset_wells":  n_wells,
         "num_offset_kicks":  n_kicks,
         "num_offset_losses": n_losses,
         "avg_offset_npt":    round(avg_npt, 2),
+        # New features
+        "num_offset_stuck_pipe":       n_stuck_pipe,
+        "num_offset_blowouts":         n_blowouts,
+        "max_offset_mud_weight":       round(max_mud, 2),
+        "min_offset_mud_weight":       round(min_mud, 2),
+        "mud_weight_range":            round(mud_range, 2),
+        "num_formations_avg":          round(avg_formations, 1),
+        "has_reactive_shale":          has_reactive_shale,
+        "has_depleted_sand":           has_depleted_sand,
+        "max_offset_event_depth":      round(max_event_depth, 1),
+        "total_offset_npt_hours":      round(total_npt, 2),
+        "num_offset_events_total":     total_events,
+        "nearest_offset_distance_km":  nearest_distance or 0.0,
+        "num_equipment_avg":           round(avg_equipment, 1),
+        "offset_distance_weighted_risk": round(distance_weighted_risk, 3),
     }
 
 
@@ -88,7 +202,7 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
                         output_html=None):
     """
     Generates a Folium map showing offset wells within radius_km of the target.
-    Colors markers based on past events.
+    Colors markers based on past events with enriched popup tooltips.
     Returns (folium.Map, nearby_wells_list).
     """
     if output_html is None:
@@ -107,7 +221,7 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
         icon=folium.Icon(color='blue', icon='info-sign')
     ).add_to(m)
 
-    # Offset well markers
+    # Offset well markers with enriched tooltips
     for w in nearby_wells:
         events_clean = [e for e in w.get("events", []) if e]
 
@@ -119,10 +233,22 @@ def generate_offset_map(target_lat, target_lon, radius_km=10.0,
 
         events_str = ", ".join(set(events_clean)) if events_clean else "None recorded"
 
+        # Enriched popup with mud weight and formation info
+        mud_weights = w.get("mud_weights", [])
+        mud_str = ""
+        if mud_weights:
+            mud_str = f"<br>Mud Weight: {min(mud_weights):.1f}–{max(mud_weights):.1f} ppg"
+
+        num_formations = w.get("num_formations", 0) or 0
+        npt_list = w.get("npt_list", []) or []
+        total_npt = sum(n for n in npt_list if n) if npt_list else 0
+
         popup_html = f"""
         <b>{w.get('name') or w['id']}</b><br>
         Distance: {w['distance']:.1f} km<br>
-        Events: {events_str}
+        Events: {events_str}{mud_str}<br>
+        Formations: {num_formations}<br>
+        Total NPT: {total_npt:.1f} hrs
         """
 
         folium.CircleMarker(

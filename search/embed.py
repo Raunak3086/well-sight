@@ -9,6 +9,9 @@ logging.getLogger("urllib3").setLevel(logging.ERROR)
 import transformers
 transformers.logging.set_verbosity_error()
 
+import os
+os.environ["HF_HUB_OFFLINE"] = "1"
+
 from sentence_transformers import SentenceTransformer
 
 # Load model globally to avoid reloading

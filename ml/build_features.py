@@ -9,7 +9,17 @@ _DEFAULT_OUTPUT = os.path.join(BASE_DIR, "data", "ml_features.csv")
 
 def build_feature_table(output_path=None):
     """
-    Builds a feature table for ML from structured data and graph aggregates.
+    Builds an enriched feature table for ML from the Neo4j knowledge graph.
+
+    Expands from 5 features to 20+ by querying:
+    - All event types (kicks, losses, stuck pipe, blowouts) on offset wells
+    - Mud weight statistics across offset events
+    - Formation counts and lithology flags
+    - Event depth analysis
+    - Equipment counts
+    - Casing string counts
+    - Distance-weighted risk via OFFSET_OF edge properties
+
     FIX #13: default output_path resolves from BASE_DIR instead of CWD.
     """
     if output_path is None:
@@ -17,33 +27,103 @@ def build_feature_table(output_path=None):
 
     driver = get_driver()
 
-    # FIX #10: reduce() sums ALL events' npt_hours (old code only took [0])
     query = """
     MATCH (w:Well)
     OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
     WITH w, collect(e) as events
 
+    // Gather formations penetrated by this well
+    OPTIONAL MATCH (w)-[:PENETRATES]->(f:Formation)
+    WITH w, events,
+         collect(DISTINCT f) AS formations
+
+    // Gather equipment used by this well
+    OPTIONAL MATCH (w)-[:USED]->(eq:Equipment)
+    WITH w, events, formations,
+         count(DISTINCT eq) AS num_equipment
+
+    // Gather casing strings
+    OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
+    WITH w, events, formations, num_equipment,
+         count(DISTINCT c) AS num_casing_strings
+
+    // Gather offset wells and their events, formations, equipment
     OPTIONAL MATCH (w)-[r:OFFSET_OF]->(offset_w:Well)
     OPTIONAL MATCH (offset_w)-[:EXPERIENCED]->(oe:Event)
+    OPTIONAL MATCH (offset_w)-[:PENETRATES]->(of:Formation)
+    OPTIONAL MATCH (offset_w)-[:USED]->(oeq:Equipment)
 
-    WITH w, events,
-         count(DISTINCT offset_w) as num_offset_wells,
-         sum(CASE WHEN oe.type = 'kick' THEN 1 ELSE 0 END) as num_offset_kicks,
-         sum(CASE WHEN oe.type = 'loss_circulation' THEN 1 ELSE 0 END) as num_offset_losses,
-         avg(oe.npt_hours) as avg_offset_npt
+    WITH w, events, formations, num_equipment, num_casing_strings,
+         count(DISTINCT offset_w) AS num_offset_wells,
+
+         // Event counts by type (now including stuck_pipe and blowout)
+         sum(CASE WHEN oe.type = 'kick' THEN 1 ELSE 0 END) AS num_offset_kicks,
+         sum(CASE WHEN oe.type = 'loss_circulation' THEN 1 ELSE 0 END) AS num_offset_losses,
+         sum(CASE WHEN oe.type = 'stuck_pipe' THEN 1 ELSE 0 END) AS num_offset_stuck_pipe,
+         sum(CASE WHEN oe.type = 'blowout' THEN 1 ELSE 0 END) AS num_offset_blowouts,
+
+         // NPT aggregates
+         avg(oe.npt_hours) AS avg_offset_npt,
+         sum(CASE WHEN oe.npt_hours IS NOT NULL THEN oe.npt_hours ELSE 0 END) AS total_offset_npt,
+
+         // Total event count across offsets
+         count(oe) AS num_offset_events_total,
+
+         // Mud weight statistics
+         max(oe.mud_weight_ppg) AS max_offset_mud_weight,
+         min(CASE WHEN oe.mud_weight_ppg > 0 THEN oe.mud_weight_ppg ELSE null END) AS min_offset_mud_weight,
+
+         // Event depth statistics
+         max(oe.depth_m) AS max_offset_event_depth,
+
+         // Formation and equipment counts on offset wells
+         count(DISTINCT of) AS total_offset_formations,
+         count(DISTINCT oeq) AS total_offset_equipment,
+
+         // Offset formation lithologies for reactive shale detection
+         collect(DISTINCT of.lithology) AS offset_lithologies,
+
+         // Distance information from offset edges
+         min(r.distance_km) AS nearest_offset_distance,
+         collect(r.distance_km) AS offset_distances,
+
+         // Collect offset event types with distances for weighted risk
+         collect({type: oe.type, dist: r.distance_km}) AS offset_events_with_dist
 
     RETURN w.well_id AS well_id,
            w.total_depth_m AS total_depth,
+           w.wellbore_trajectory AS wellbore_trajectory,
+           w.pore_pressure_ppg AS pore_pressure_ppg,
+           w.fracture_gradient_ppg AS fracture_gradient_ppg,
+           num_equipment,
+           num_casing_strings,
+
+           // Offset aggregate features
            num_offset_wells,
            num_offset_kicks,
            num_offset_losses,
+           num_offset_stuck_pipe,
+           num_offset_blowouts,
            coalesce(avg_offset_npt, 0) AS avg_offset_npt,
+           total_offset_npt,
+           num_offset_events_total,
+           coalesce(max_offset_mud_weight, 0) AS max_offset_mud_weight,
+           coalesce(min_offset_mud_weight, 0) AS min_offset_mud_weight,
+           coalesce(max_offset_event_depth, 0) AS max_offset_event_depth,
+           coalesce(nearest_offset_distance, 0) AS nearest_offset_distance_km,
+           total_offset_formations,
+           total_offset_equipment,
+           offset_lithologies,
+
+           // Target well labels
            ANY(e IN events WHERE e.type IN ['kick', 'loss_circulation', 'stuck_pipe'])
                AS target_has_issue,
-           reduce(total = 0.0, ev IN events
-               WHERE ev IS NOT NULL AND ev.npt_hours IS NOT NULL |
+           reduce(total = 0.0, ev IN [e IN events WHERE e IS NOT NULL AND e.npt_hours IS NOT NULL] |
                total + ev.npt_hours
-           ) AS target_npt_hours
+           ) AS target_npt_hours,
+
+           // Formation count for this well
+           size(formations) AS num_target_formations
     """
 
     with driver.session() as session:
@@ -54,11 +134,56 @@ def build_feature_table(output_path=None):
 
     if not df.empty:
         df.fillna(0, inplace=True)
+
+        # Derived features
+        df['mud_weight_range'] = df['max_offset_mud_weight'] - df['min_offset_mud_weight']
+        df['mud_weight_range'] = df['mud_weight_range'].clip(lower=0)
+
+        # Event depth ratio: how deep do events occur relative to well TD
+        df['event_depth_ratio'] = df.apply(
+            lambda row: row['max_offset_event_depth'] / row['total_depth']
+            if row['total_depth'] > 0 else 0.0, axis=1
+        )
+
+        # Avg formations per offset well
+        df['num_formations_avg'] = df.apply(
+            lambda row: row['total_offset_formations'] / row['num_offset_wells']
+            if row['num_offset_wells'] > 0 else 0.0, axis=1
+        )
+
+        # Avg equipment per offset well
+        df['num_equipment_avg'] = df.apply(
+            lambda row: row['total_offset_equipment'] / row['num_offset_wells']
+            if row['num_offset_wells'] > 0 else 0.0, axis=1
+        )
+
+        # Reactive shale flag from offset lithologies
+        df['has_reactive_shale'] = df['offset_lithologies'].apply(
+            lambda lits: int(any('shale' in str(l).lower() or 'clay' in str(l).lower()
+                               for l in lits if l)) if isinstance(lits, list) else 0
+        )
+
+        # Encode wellbore trajectory
+        trajectory_map = {'vertical': 0, 'directional': 1, 'horizontal': 2, 'ERD': 3}
+        df['trajectory_encoded'] = df['wellbore_trajectory'].apply(
+            lambda t: trajectory_map.get(str(t), 0) if t else 0
+        )
+
+        # Risk label
         df['risk_label'] = df['target_has_issue'].astype(int)
+
+        # Drop intermediate columns not needed for ML
+        columns_to_drop = ['offset_lithologies', 'wellbore_trajectory',
+                           'target_has_issue', 'total_offset_formations',
+                           'total_offset_equipment']
+        df.drop(columns=[c for c in columns_to_drop if c in df.columns],
+                inplace=True)
 
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         df.to_csv(output_path, index=False)
-        print(f"Built feature table with {len(df)} rows at {output_path}")
+        print(f"Built feature table with {len(df)} rows, "
+              f"{len(df.columns)} columns at {output_path}")
+        print(f"Feature columns: {sorted(df.columns.tolist())}")
         return df
     else:
         print("No data found to build features.")

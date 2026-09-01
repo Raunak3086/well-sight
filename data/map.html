@@ -17,7 +17,7 @@
             <meta name="viewport" content="width=device-width,
                 initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
             <style>
-                #map_b8ffc4491158c724c482f4b7eb81c3b2 {
+                #map_b7df71949763ce609af7787a9349778d {
                     position: relative;
                     width: 100.0%;
                     height: 100.0%;
@@ -54,16 +54,16 @@
 <body>
     
     
-            <div class="folium-map" id="map_b8ffc4491158c724c482f4b7eb81c3b2" ></div>
+            <div class="folium-map" id="map_b7df71949763ce609af7787a9349778d" ></div>
         
 </body>
 <script>
     
     
-            var map_b8ffc4491158c724c482f4b7eb81c3b2 = L.map(
-                "map_b8ffc4491158c724c482f4b7eb81c3b2",
+            var map_b7df71949763ce609af7787a9349778d = L.map(
+                "map_b7df71949763ce609af7787a9349778d",
                 {
-                    center: [27.4728, 94.912],
+                    center: [27.38, 95.2],
                     crs: L.CRS.EPSG3857,
                     ...{
   "zoom": 12,
@@ -78,7 +78,7 @@
 
         
     
-            var tile_layer_f406013a064fe24a97a89e9902d348bf = L.tileLayer(
+            var tile_layer_d7858cb5d3c389c52b94ed0defcb2f0f = L.tileLayer(
                 "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
                 {
   "minZoom": 0,
@@ -95,17 +95,17 @@
             );
         
     
-            tile_layer_f406013a064fe24a97a89e9902d348bf.addTo(map_b8ffc4491158c724c482f4b7eb81c3b2);
+            tile_layer_d7858cb5d3c389c52b94ed0defcb2f0f.addTo(map_b7df71949763ce609af7787a9349778d);
         
     
-            var marker_ed832de117c5630c98239d482b04c22f = L.marker(
-                [27.4728, 94.912],
+            var marker_d1ef4bdecbbc0fc0774ffb010139d970 = L.marker(
+                [27.38, 95.2],
                 {
 }
-            ).addTo(map_b8ffc4491158c724c482f4b7eb81c3b2);
+            ).addTo(map_b7df71949763ce609af7787a9349778d);
         
     
-            var icon_afd37a419428afc65ec32b5755426568 = L.AwesomeMarkers.icon(
+            var icon_3b54ff8a332557cae1a8ce842034e231 = L.AwesomeMarkers.icon(
                 {
   "markerColor": "blue",
   "iconColor": "white",
@@ -116,24 +116,47 @@
             );
         
     
-        var popup_e9dd995c09befcf3a7b0e07c00fb2267 = L.popup({
+        var popup_3f8f999418386a11d9657ec71aa79364 = L.popup({
   "maxWidth": "100%",
 });
 
         
             
-                var html_1c67ff477c6a09a491d1e71a6f76c1ea = $(`<div id="html_1c67ff477c6a09a491d1e71a6f76c1ea" style="width: 100.0%; height: 100.0%;">Proposed Location</div>`)[0];
-                popup_e9dd995c09befcf3a7b0e07c00fb2267.setContent(html_1c67ff477c6a09a491d1e71a6f76c1ea);
+                var html_c794b24976dcb89d28c464176d0e9849 = $(`<div id="html_c794b24976dcb89d28c464176d0e9849" style="width: 100.0%; height: 100.0%;">Proposed Location</div>`)[0];
+                popup_3f8f999418386a11d9657ec71aa79364.setContent(html_c794b24976dcb89d28c464176d0e9849);
             
         
 
-        marker_ed832de117c5630c98239d482b04c22f.bindPopup(popup_e9dd995c09befcf3a7b0e07c00fb2267)
+        marker_d1ef4bdecbbc0fc0774ffb010139d970.bindPopup(popup_3f8f999418386a11d9657ec71aa79364)
         ;
 
         
     
     
-                marker_ed832de117c5630c98239d482b04c22f.setIcon(icon_afd37a419428afc65ec32b5755426568);
+                marker_d1ef4bdecbbc0fc0774ffb010139d970.setIcon(icon_3b54ff8a332557cae1a8ce842034e231);
             
+    
+            var circle_marker_2e8eb93ba5b45b32e361cba1e9c71dd9 = L.circleMarker(
+                [27.30483, 95.49226],
+                {"bubblingMouseEvents": true, "color": "red", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "red", "fillOpacity": 0.2, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 8, "stroke": true, "weight": 3}
+            ).addTo(map_b7df71949763ce609af7787a9349778d);
+        
+    
+        var popup_6a45bc3cc3989928bb1e8176f166cc8a = L.popup({
+  "maxWidth": 300,
+});
+
+        
+            
+                var html_57654c1a156592d7bfde3cdfe5ebb742 = $(`<div id="html_57654c1a156592d7bfde3cdfe5ebb742" style="width: 100.0%; height: 100.0%;">         <b>OIL-BAR-001</b><br>         Distance: 30.1 km<br>         Events: kick<br>         Formations: 7<br>         Total NPT: 30.0 hrs         </div>`)[0];
+                popup_6a45bc3cc3989928bb1e8176f166cc8a.setContent(html_57654c1a156592d7bfde3cdfe5ebb742);
+            
+        
+
+        circle_marker_2e8eb93ba5b45b32e361cba1e9c71dd9.bindPopup(popup_6a45bc3cc3989928bb1e8176f166cc8a)
+        ;
+
+        
+    
 </script>
 </html>
