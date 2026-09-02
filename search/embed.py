@@ -21,7 +21,7 @@ def get_ollama_client():
         or os.environ.get("OLLAMA_BASE_URL")
         or "http://localhost:11434/v1"
     )
-    timeout = float(os.environ.get("OLLAMA_TIMEOUT", "4.0"))
+    timeout = float(os.environ.get("OLLAMA_TIMEOUT", "60.0"))
     return OpenAI(base_url=base_url, api_key="ollama", timeout=timeout)
 
 
