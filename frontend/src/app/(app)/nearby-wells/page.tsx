@@ -34,7 +34,7 @@ const FILTER_OPTIONS = [
 export default function NearbyWellsPage() {
   const [lat, setLat] = useState(27.4728);
   const [lon, setLon] = useState(94.912);
-  const [radius, setRadius] = useState(10);
+  const [radius, setRadius] = useState(50);
   const [depth, setDepth] = useState(3000);
   const [formation, setFormation] = useState('sandstone');
   const [trajectory, setTrajectory] = useState('vertical');
@@ -161,7 +161,7 @@ export default function NearbyWellsPage() {
                 </div>
                 <div className="flex items-center h-10">
                   <input 
-                    type="range" min="1" max="50" 
+                    type="range" min="1" max="300" 
                     className="w-full accent-primary h-2 bg-section rounded-lg appearance-none cursor-pointer" 
                     value={radius} onChange={(e) => setRadius(Number(e.target.value))} 
                   />

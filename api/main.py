@@ -66,6 +66,7 @@ class RAGQuery(BaseModel):
     lat: Optional[float] = None
     lon: Optional[float] = None
     radius_km: Optional[float] = None
+    explain_with_llm: bool = False
 
 class RiskQuery(BaseModel):
     total_depth: float
@@ -555,16 +556,53 @@ def chat_rag(req: RAGQuery):
             "scope": scope_label
         }
 
-    context = ""
+    excerpts = []
     sources = []
+    context = ""
     for r in results:
-        meta = r["metadata"]
+        meta = r.get("metadata", {})
         source_label = meta.get("source_label") or f"{meta.get('well_id', 'unknown')} ({meta.get('source_type', 'unknown')})"
-        context += f"--- START CONTEXT FROM {source_label} ---\n{meta.get('text', '')}\n--- END CONTEXT ---\n\n"
+        excerpt_text = meta.get("text", "")
+        excerpts.append({
+            "well_id": meta.get("well_id"),
+            "source_type": meta.get("source_type"),
+            "source_file": meta.get("source_file"),
+            "source_pages": meta.get("source_pages", []),
+            "source_label": source_label,
+            "text": excerpt_text,
+            "similarity_distance": round(float(r.get("distance", 0.0)), 4)
+        })
         sources.append(source_label)
+        context += f"--- START CONTEXT FROM {source_label} ---\n{excerpt_text}\n--- END CONTEXT ---\n\n"
 
-    system_prompt = ("You are a drilling expert assistant. "
-                     "Answer the user's question based ONLY on the provided context.")
+    unique_sources = list(dict.fromkeys(sources))
+
+    # Core Mode: FAISS-only direct verbatim retrieval (No LLM latency, zero hallucination, verifiable proof)
+    if not req.explain_with_llm:
+        # Build structured excerpt overview as answer
+        formatted_excerpts = []
+        for i, ex in enumerate(excerpts, 1):
+            formatted_excerpts.append(
+                f"**Excerpt {i} — {ex['source_label']}** (Distance: {ex['similarity_distance']}):\n"
+                f"> \"{ex['text']}\""
+            )
+        direct_answer = "\n\n".join(formatted_excerpts)
+
+        return {
+            "answer": direct_answer,
+            "excerpts": excerpts,
+            "sources": unique_sources,
+            "scope": scope_label,
+            "mode": "faiss_exact_retrieval",
+            "llm_explained": False
+        }
+
+    # Optional Mode: LLM Plain-Language Explanation
+    system_prompt = (
+        "You are a drilling expert assistant. "
+        "Provide a clear, plain-language explanation answering the user's question "
+        "based strictly on the provided report excerpts. Always cite specific wells or reports."
+    )
     prompt = f"Context:\n{context}\n\nQuestion: {query_clean}"
 
     try:
@@ -580,9 +618,12 @@ def chat_rag(req: RAGQuery):
         raise HTTPException(status_code=502, detail=f"LLM request failed: {e}")
 
     return {
-        "answer":  answer,
-        "sources": list(dict.fromkeys(sources)),
-        "scope":   scope_label,
+        "answer": answer,
+        "excerpts": excerpts,
+        "sources": unique_sources,
+        "scope": scope_label,
+        "mode": "llm_plain_language",
+        "llm_explained": True
     }
 
 

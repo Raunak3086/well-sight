@@ -11,7 +11,7 @@ METADATA_PATH = os.path.join(BASE_DIR, "data", "faiss_metadata.json")
 
 
 class FAISSIndex:
-    def __init__(self, dim=384):
+    def __init__(self, dim=1024):
         self.dim = dim
         self.index = faiss.IndexFlatL2(dim)
         self.metadata = []  # maps faiss id -> {well_id, text, source_type}
@@ -20,8 +20,14 @@ class FAISSIndex:
         if not texts:
             return
         embeddings = get_embeddings(texts)
-        if len(embeddings) != len(texts) or (len(embeddings) and len(embeddings[0]) != self.dim):
-            raise ValueError(f"Embedding dimension mismatch; expected {self.dim}")
+        if not embeddings:
+            return
+        emb_dim = len(embeddings[0])
+        if self.index.ntotal == 0 and self.dim != emb_dim:
+            self.dim = emb_dim
+            self.index = faiss.IndexFlatL2(emb_dim)
+        if len(embeddings) != len(texts) or emb_dim != self.dim:
+            raise ValueError(f"Embedding dimension mismatch; expected {self.dim}, got {emb_dim}")
         self.index.add(np.array(embeddings).astype('float32'))
         self.metadata.extend(metadatas)
 

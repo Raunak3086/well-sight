@@ -67,54 +67,91 @@ export default function CorrelationPage() {
                 <CardBody className="p-5 overflow-x-auto">
                   <div className="min-w-[600px] flex">
                     {/* Depth Scale */}
-                    <div className="w-16 flex flex-col relative shrink-0 border-r border-default-border mr-4">
-                       <div className="h-12 flex items-center justify-center font-semibold text-heading text-sm border-b border-default-border mb-4">TVD</div>
-                       <div className="h-[500px] relative">
-                         {[0, 1000, 2000, 3000, 4000].map(d => (
-                           <div key={d} className="absolute w-full text-right pr-2 text-xs text-muted" style={{ top: `${(d/5000)*100}%` }}>
-                             {d}m
-                           </div>
-                         ))}
-                       </div>
-                    </div>
+                    {(() => {
+                      const scaleMax = data.max_depth_m ? Math.ceil(data.max_depth_m / 1000) * 1000 : 5000;
+                      const ticks = Array.from({length: (scaleMax / 1000) + 1}, (_, i) => i * 1000);
+                      
+                      return (
+                        <>
+                          <div className="w-16 flex flex-col relative shrink-0 border-r border-default-border mr-4">
+                             <div className="h-12 flex items-center justify-center font-semibold text-heading text-sm border-b border-default-border mb-4">TVD</div>
+                             <div className="h-[600px] relative">
+                               {ticks.map(d => (
+                                 <div key={d} className="absolute w-full text-right pr-2 text-xs text-muted font-medium" style={{ top: `${(d/scaleMax)*100}%` }}>
+                                   {d}m
+                                 </div>
+                               ))}
+                             </div>
+                          </div>
 
-                    {/* Wells */}
-                    <div className="flex-1 flex gap-4 h-[564px]">
-                      {data.wells.map(well => (
-                        <div key={well.well_id} className="flex-1 flex flex-col relative min-w-[120px]">
-                          <div className="h-12 flex items-center justify-center font-semibold text-heading text-sm border-b border-default-border mb-4 truncate px-2 text-center" title={well.name}>
-                            {well.name}
-                          </div>
-                          <div className="flex-1 relative bg-slate-50 border border-default-border rounded-sm">
-                            {well.formations.map((f, i) => {
-                              const topPct = (f.top_depth_m / 5000) * 100;
-                              const hPct = ((f.base_depth_m - f.top_depth_m) / 5000) * 100;
-                              return (
-                                <div key={i} className="absolute w-full border-b border-default-border flex items-center justify-center overflow-hidden transition-colors"
-                                     style={{ top: `${topPct}%`, height: `${hPct}%`, backgroundColor: lithologyColor(f.lithology) }}>
-                                  <span className="text-[10px] font-medium text-heading/80 rotate-90 truncate max-w-full px-1">{f.name}</span>
+                          {/* Wells */}
+                          <div className="flex-1 flex gap-4 h-[664px]">
+                            {data.wells.map(well => (
+                              <div key={well.well_id} className="flex-1 flex flex-col relative min-w-[120px] group/well">
+                                <div className="h-12 flex items-center justify-center font-semibold text-heading text-sm border-b border-default-border mb-4 truncate px-2 text-center group-hover/well:text-primary transition-colors cursor-default" title={well.name}>
+                                  {well.name}
                                 </div>
-                              );
-                            })}
-                            {well.casings?.map((c, i) => {
-                              const topPct = (c.depth_m / 5000) * 100;
-                              return (
-                                <div key={i} className="absolute w-full border-t-[3px] border-slate-400 z-10" style={{ top: `${topPct}%` }} title={`Casing: ${c.size_in}"`} />
-                              );
-                            })}
-                            {well.events?.map((ev, i) => {
-                              const topPct = (ev.depth_m / 5000) * 100;
-                              const Icon = eventIcon(ev.type);
-                              return (
-                                <div key={i} className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 bg-white rounded-full p-0.5 shadow-sm border border-default-border text-amber-500" style={{ top: `${topPct}%` }} title={`${ev.type} - ${ev.description}`}>
-                                  <span className="text-xs">{Icon}</span>
+                                <div className="flex-1 relative bg-slate-50/50 border border-default-border rounded shadow-inner">
+                                  {well.formations.map((f, i) => {
+                                    const topPct = (f.top_depth_m / scaleMax) * 100;
+                                    const hPct = ((f.base_depth_m - f.top_depth_m) / scaleMax) * 100;
+                                    return (
+                                      <div key={i} className="group absolute w-full border-b border-black/10 flex items-center justify-center cursor-pointer hover:brightness-95 hover:z-40 transition-all"
+                                           style={{ top: `${topPct}%`, height: `${hPct}%`, backgroundColor: lithologyColor(f.lithology) }}>
+                                        {hPct > 2 && <span className="text-[10px] font-semibold text-black/60 rotate-90 truncate max-w-full px-1 drop-shadow-sm">{f.name}</span>}
+                                        
+                                        <div className="hidden group-hover:block absolute z-50 left-[105%] top-0 bg-white shadow-xl border border-slate-200 rounded-md p-3 text-xs w-48 text-left text-slate-700 pointer-events-none">
+                                           <div className="font-bold text-slate-900 text-sm mb-1">{f.name || 'Unnamed Formation'}</div>
+                                           <div className="grid grid-cols-2 gap-1 mb-1">
+                                              <span className="text-slate-500">Lithology:</span><span className="font-medium capitalize text-slate-900">{f.lithology}</span>
+                                              <span className="text-slate-500">Top:</span><span className="font-medium text-slate-900">{f.top_depth_m}m</span>
+                                              <span className="text-slate-500">Base:</span><span className="font-medium text-slate-900">{f.base_depth_m}m</span>
+                                           </div>
+                                           <div className="mt-1 pt-1 border-t border-slate-100 font-semibold text-primary">
+                                              Thickness: {f.base_depth_m - f.top_depth_m}m
+                                           </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                  {well.casings?.map((c, i) => {
+                                    const topPct = (c.depth_m / scaleMax) * 100;
+                                    return (
+                                      <div key={`c-${i}`} className="group absolute w-full border-t-[3px] border-slate-700 z-30 cursor-ns-resize" style={{ top: `${topPct}%` }}>
+                                         <div className="hidden group-hover:block absolute z-50 left-[105%] -top-4 bg-slate-800 text-white shadow-lg rounded px-2 py-1 text-xs whitespace-nowrap pointer-events-none">
+                                            {c.size_in}" Casing Shoe @ {c.depth_m}m
+                                         </div>
+                                      </div>
+                                    );
+                                  })}
+                                  {well.events?.map((ev, i) => {
+                                    const topPct = (ev.depth_m / scaleMax) * 100;
+                                    const Icon = eventIcon(ev.type);
+                                    return (
+                                      <div key={`e-${i}`} className="group absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 bg-white rounded-full p-1.5 shadow-md border-2 border-slate-200 text-red-500 cursor-pointer hover:border-red-400 hover:scale-110 transition-transform" style={{ top: `${topPct}%` }}>
+                                        <span className="text-sm">{Icon}</span>
+                                        <div className="hidden group-hover:flex flex-col absolute z-50 left-[120%] top-1/2 -translate-y-1/2 bg-white shadow-2xl border border-slate-200 rounded-lg p-3 text-xs w-56 text-left pointer-events-none">
+                                           <div className="font-bold text-slate-900 uppercase mb-2 border-b border-slate-100 pb-1 flex items-center gap-1.5">
+                                             <span className="text-red-500">{Icon}</span> 
+                                             {ev.type.replace(/_/g, ' ')}
+                                           </div>
+                                           {ev.description && <div className="mb-2 text-slate-600 italic">"{ev.description}"</div>}
+                                           <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 bg-slate-50 p-2 rounded">
+                                             <span className="text-slate-500">Depth</span><span className="font-semibold text-slate-900">{ev.depth_m}m</span>
+                                             <span className="text-slate-500">NPT Loss</span><span className="font-semibold text-red-600">{ev.npt_hours} hrs</span>
+                                             <span className="text-slate-500">Mud Wt.</span><span className="font-semibold text-slate-900">{ev.mud_weight_ppg} ppg</span>
+                                           </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
-                              );
-                            })}
+                              </div>
+                            ))}
                           </div>
-                        </div>
-                      ))}
-                    </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </CardBody>
               </Card>

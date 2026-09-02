@@ -51,7 +51,7 @@ export async function assessLocation(params: {
 
 // ── Chat ──
 export async function chatQuery(params: {
-  query: string; lat?: number; lon?: number; radius_km?: number;
+  query: string; lat?: number; lon?: number; radius_km?: number; explain_with_llm?: boolean;
 }): Promise<ChatResponse> {
   return request('/chat', {
     method: 'POST',

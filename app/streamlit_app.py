@@ -256,14 +256,23 @@ with tab2:
         st.warning("No location set yet. Go to **Location Analysis** first, "
                    "or turn off the location scope.")
 
+    explain_with_llm = st.checkbox(
+        "✨ Explain in plain language with LLM",
+        value=False,
+        help="When unchecked (default), delivers instant, verifiable FAISS excerpts directly from drilling reports with zero hallucination."
+    )
+
     query = st.text_input("Ask about historical drilling problems...",
                           key="chat_input")
 
-    if st.button("Ask", key="chat_ask"):
+    if st.button("Search Knowledge Base", key="chat_ask"):
         if query:
-            with st.spinner("Searching..."):
+            with st.spinner("Searching FAISS index..."):
                 try:
-                    payload = {"query": query}
+                    payload = {
+                        "query": query,
+                        "explain_with_llm": explain_with_llm
+                    }
 
                     # Add location filter if toggled on and location is set
                     if use_location and st.session_state.location_set:
@@ -275,11 +284,23 @@ with tab2:
                     res.raise_for_status()
                     data = res.json()
 
-                    st.markdown(f"**Answer:** {data.get('answer', 'No answer')}")
+                    if data.get("llm_explained"):
+                        st.success("🤖 **Plain-Language Explanation (LLM):**")
+                        st.write(data.get("answer", "No answer"))
+                    else:
+                        st.info("⚡ **Direct FAISS Excerpt Retrieval (Verifiable Proof):**")
+                        st.write(data.get("answer", "No answer"))
+
+                    excerpts = data.get("excerpts", [])
+                    if excerpts:
+                        with st.expander(f"📄 View Verified Source Report Excerpts ({len(excerpts)})", expanded=True):
+                            for idx, exc in enumerate(excerpts, 1):
+                                st.markdown(f"**[{idx}] {exc.get('source_label', 'Report')}** *(Distance: {exc.get('similarity_distance')})*")
+                                st.caption(f"> \"{exc.get('text', '')}\"")
 
                     sources = data.get("sources", [])
                     scope   = data.get("scope", "")
-                    if sources:
+                    if sources and not excerpts:
                         st.markdown(f"**Sources:** {', '.join(sources)}")
                     if scope:
                         st.caption(f"Search scope: {scope}")

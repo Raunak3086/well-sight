@@ -159,10 +159,23 @@ export interface EventTypeCount {
 }
 
 // ── Chat Types ──
+export interface SourceExcerpt {
+  well_id?: string;
+  source_type?: string;
+  source_file?: string;
+  source_pages?: number[];
+  source_label?: string;
+  text: string;
+  similarity_distance?: number;
+}
+
 export interface ChatResponse {
   answer: string;
+  excerpts?: SourceExcerpt[];
   sources: string[];
   scope: string;
+  mode?: 'faiss_exact_retrieval' | 'llm_plain_language';
+  llm_explained?: boolean;
 }
 
 // ── Feature Importance ──
