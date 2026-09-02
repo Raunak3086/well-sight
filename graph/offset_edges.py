@@ -1,4 +1,5 @@
 import math
+import time
 from .loader import get_driver
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -30,6 +31,7 @@ def compute_offset_edges(threshold_km=10.0):
     
     threshold_m = threshold_km * 1000.0
     
+    t0 = time.perf_counter()
     try:
         with driver.session() as session:
             query = """
@@ -54,5 +56,5 @@ def compute_offset_edges(threshold_km=10.0):
             edges_created = (record["edges_created"] * 2) if record else 0
     finally:
         driver.close()
-                    
-    print(f"Computed offset edges. Created {edges_created} relationships (threshold = {threshold_km}km).")
+    elapsed = time.perf_counter() - t0
+    print(f"  ⏱  Offset Edges: {elapsed:.2f}s | {edges_created} relationships (threshold={threshold_km}km)")

@@ -2,7 +2,9 @@ import os
 import json
 import jsonschema
 import re
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from tqdm import tqdm
 from utils.llm_client import client, MODEL
 
 # Load schema
@@ -26,6 +28,7 @@ def extract_structured_data(raw_text, max_retries=3):
     
     for attempt in range(max_retries + 1):
         try:
+            _llm_t0 = time.perf_counter()
             response = client.chat.completions.create(
                 model=MODEL,
                 messages=[
@@ -42,6 +45,7 @@ def extract_structured_data(raw_text, max_retries=3):
                 }],
                 tool_choice={"type": "function", "function": {"name": "extract_well_data"}}
             )
+            _llm_elapsed = time.perf_counter() - _llm_t0
             
             # Parse the function call arguments
             message = response.choices[0].message
@@ -231,15 +235,27 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
             break
         i += (chunk_size - overlap)
         
-    print(f"[Pipeline] Found {len(chunks)} chunks. Extracting concurrently...")
+    print(f"[Pipeline] Found {len(chunks)} chunks (chunk_size={chunk_size}, overlap={overlap}, workers={max_workers})")
     
-    # Process chunks in parallel using up to 10 workers (API concurrent limit)
+    # Process chunks in parallel with tqdm progress bar
+    _extract_t0 = time.perf_counter()
+    _retry_count = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = executor.map(lambda item: extract_structured_data(item[0]), chunks)
-        for res, (_, source_pages) in zip(futures, chunks):
-            if res:
-                res["_source_pages"] = source_pages
-                results_list.append(res)
+        future_to_idx = {
+            executor.submit(extract_structured_data, chunk): (i, source_pages)
+            for i, (chunk, source_pages) in enumerate(chunks)
+        }
+        with tqdm(total=len(chunks), desc="  LLM Extraction", unit="chunk",
+                  bar_format="  {l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]") as pbar:
+            for future in as_completed(future_to_idx):
+                idx, source_pages = future_to_idx[future]
+                res = future.result()
+                if res:
+                    res["_source_pages"] = source_pages
+                    results_list.append(res)
+                pbar.update(1)
+    _extract_elapsed = time.perf_counter() - _extract_t0
+    print(f"  ⏱  LLM Extraction: {_extract_elapsed:.2f}s total | {len(chunks)} chunks | {_extract_elapsed/max(len(chunks),1):.2f}s avg/chunk")
             
     structured_data = merge_extractions(results_list)
     

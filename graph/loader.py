@@ -1,7 +1,9 @@
 import os
 import json
+import time
 from neo4j import GraphDatabase
 from dotenv import load_dotenv
+from tqdm import tqdm
 
 # Load .env from the project root directory
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -188,10 +190,16 @@ def process_directory(directory="data/structured"):
     if not os.path.exists(directory):
         print(f"Directory {directory} does not exist. Skipping.")
         return
-    for filename in os.listdir(directory):
-        # Skip raw ingestion dumps — only load LLM-structured files
-        if filename.endswith("_structured.json"):
-            filepath = os.path.join(directory, filename)
-            with open(filepath, 'r') as f:
-                data = json.load(f)
-                load_well_to_graph(data)
+    files = [f for f in os.listdir(directory) if f.endswith("_structured.json")]
+    if not files:
+        print("  No structured JSON files found to load.")
+        return
+    t0 = time.perf_counter()
+    for filename in tqdm(files, desc="  Graph Loading", unit="well",
+                         bar_format="  {l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]"):
+        filepath = os.path.join(directory, filename)
+        with open(filepath, 'r') as f:
+            data = json.load(f)
+            load_well_to_graph(data)
+    elapsed = time.perf_counter() - t0
+    print(f"  ⏱  Graph Loading: {elapsed:.2f}s | {len(files)} wells loaded")

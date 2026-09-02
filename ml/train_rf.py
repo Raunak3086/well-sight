@@ -1,4 +1,5 @@
 import os
+import time
 import pandas as pd
 from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
@@ -95,6 +96,7 @@ def train_risk_model(features_path=None, model_dir=None):
 
     # Adjust test_size if dataset is very small
     test_size = 0.2 if len(df) > 5 else 0.5
+    _train_t0 = time.perf_counter()
     try:
         # ── Classifier ───────────────────────────────────────────────────────
         X_train, X_test, y_train, y_test = train_test_split(
@@ -110,6 +112,8 @@ def train_risk_model(features_path=None, model_dir=None):
             random_state=42,
         )
         clf.fit(X_train, y_train)
+        _clf_elapsed = time.perf_counter() - _train_t0
+        print(f"  ⏱  Classifier training: {_clf_elapsed:.2f}s")
 
         print("\nClassifier Performance:")
         if len(np.unique(y_test)) > 1:
@@ -126,6 +130,7 @@ def train_risk_model(features_path=None, model_dir=None):
         joblib.dump(clf, os.path.join(model_dir, "risk_classifier.pkl"))
 
         # ── Regressor ────────────────────────────────────────────────────────
+        _reg_t0 = time.perf_counter()
         X_train_r, X_test_r, y_train_r, y_test_r = train_test_split(
             X, y_reg, test_size=test_size, random_state=42)
 
@@ -137,6 +142,8 @@ def train_risk_model(features_path=None, model_dir=None):
             random_state=42,
         )
         reg.fit(X_train_r, y_train_r)
+        _reg_elapsed = time.perf_counter() - _reg_t0
+        print(f"  ⏱  Regressor training: {_reg_elapsed:.2f}s")
 
         print("\nRegressor Performance:")
         # FIX #8: use root_mean_squared_error (no deprecated squared=False)
@@ -157,8 +164,9 @@ def train_risk_model(features_path=None, model_dir=None):
         with open(os.path.join(model_dir, "feature_columns.txt"), 'w') as f:
             f.write('\n'.join(available_features))
 
-        print(f"\nModels trained successfully with {len(available_features)} features.")
-        print(f"Top 5 features: "
+        _total_elapsed = time.perf_counter() - _train_t0
+        print(f"  ⏱  ML Training Total: {_total_elapsed:.2f}s | {len(available_features)} features | {len(df)} samples")
+        print(f"  Top 5 features: "
               f"{importances.head(5)[['feature','importance']].to_string(index=False)}")
     except Exception as e:
         print(f"Error training models: {e}. You may need more data rows.")
