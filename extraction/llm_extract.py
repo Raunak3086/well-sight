@@ -5,7 +5,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
-from utils.llm_client import client, MODEL
+from utils.llm_client import client, MODEL, EXTRA_BODY
 
 # Load schema
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
@@ -15,66 +15,101 @@ with open(SCHEMA_PATH, 'r') as f:
 def extract_structured_data(raw_text, max_retries=3):
     """
     Calls LLM to extract structured data from raw text using JSON schema.
-    Validates output and retries if needed.
+    Supports both native tool calling (GPT-4o, Llama 3.1) and fallback JSON mode (Llama 3, Qwen, etc.).
+    Uses EXTRA_BODY (num_ctx: 8192) for 100% GPU offload on RTX 4060.
     """
-    system_prompt = """
-    You are an expert drilling engineer and data extractor. 
-    Extract the well information from the provided text and format it EXACTLY according to the JSON schema.
-    If a field is missing in the text, omit it if it's optional, or provide a reasonable default/null if required.
-    IMPORTANT: Return ONLY a valid JSON object matching the schema. Do not include markdown formatting like ```json, and do not wrap it in a function call object.
-    """
-    
+    system_prompt = f"""You are an expert drilling engineer and data extractor.
+Extract the well information from the provided text and format it EXACTLY according to this JSON schema:
+{json.dumps(WELL_SCHEMA, indent=2)}
+
+If a field is missing in the text, omit it if it's optional, or provide a reasonable default/null if required.
+IMPORTANT: Return ONLY a valid JSON object matching the schema. Do not include markdown formatting like ```json, and do not wrap it in a function call object."""
+
     prompt = f"Extract well data from the following text:\n\n{raw_text}"
     
+    use_tools = True
     for attempt in range(max_retries + 1):
         try:
             _llm_t0 = time.perf_counter()
-            response = client.chat.completions.create(
-                model=MODEL,
-                messages=[
+            
+            kwargs = {
+                "model": MODEL,
+                "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}
                 ],
-                tools=[{
-                    "type": "function",
-                    "function": {
-                        "name": "extract_well_data",
-                        "description": "Extracts structured well data from report text",
-                        "parameters": WELL_SCHEMA
-                    }
-                }],
-                tool_choice={"type": "function", "function": {"name": "extract_well_data"}}
-            )
+                **EXTRA_BODY
+            }
+            
+            if use_tools:
+                try:
+                    kwargs["tools"] = [{
+                        "type": "function",
+                        "function": {
+                            "name": "extract_well_data",
+                            "description": "Extracts structured well data from report text",
+                            "parameters": WELL_SCHEMA
+                        }
+                    }]
+                    kwargs["tool_choice"] = {"type": "function", "function": {"name": "extract_well_data"}}
+                    response = client.chat.completions.create(**kwargs)
+                except Exception as tool_err:
+                    err_str = str(tool_err).lower()
+                    if "does not support tools" in err_str or "tool" in err_str or "400" in err_str:
+                        # Model doesn't support tools, permanently switch to direct JSON extraction
+                        use_tools = False
+                        kwargs.pop("tools", None)
+                        kwargs.pop("tool_choice", None)
+                        try:
+                            kwargs["response_format"] = {"type": "json_object"}
+                        except Exception:
+                            pass
+                        response = client.chat.completions.create(**kwargs)
+                    else:
+                        raise tool_err
+            else:
+                try:
+                    kwargs["response_format"] = {"type": "json_object"}
+                except Exception:
+                    pass
+                response = client.chat.completions.create(**kwargs)
+
             _llm_elapsed = time.perf_counter() - _llm_t0
             
-            # Parse the function call arguments
+            # Parse the function call arguments or direct content
             message = response.choices[0].message
-            
             extracted_json = None
+            
             if message.tool_calls:
                 tool_call = message.tool_calls[0]
                 extracted_json = json.loads(tool_call.function.arguments)
-                if "parameters" in extracted_json and "name" in extracted_json:
+                if isinstance(extracted_json, dict) and "parameters" in extracted_json and "name" in extracted_json:
                     extracted_json = extracted_json["parameters"]
             elif message.content:
-                # Sometimes the model puts the JSON directly in the content
+                content = message.content.strip()
+                # Strip markdown codeblocks if model returned them
+                if content.startswith("```json"):
+                    content = content[7:]
+                elif content.startswith("```"):
+                    content = content[3:]
+                if content.endswith("```"):
+                    content = content[:-3]
+                content = content.strip()
+                
                 try:
-                    # Find the first '{' and last '}' to extract JSON block
-                    content = message.content
                     start_idx = content.find('{')
                     end_idx = content.rfind('}')
                     if start_idx != -1 and end_idx != -1:
-                        json_str = content[start_idx:end_idx+1]
-                        extracted_json = json.loads(json_str)
-                        if "parameters" in extracted_json and "name" in extracted_json:
-                            extracted_json = extracted_json["parameters"]
+                        extracted_json = json.loads(content[start_idx:end_idx+1])
                     else:
                         extracted_json = json.loads(content)
+                    if isinstance(extracted_json, dict) and "parameters" in extracted_json and "name" in extracted_json:
+                        extracted_json = extracted_json["parameters"]
                 except Exception as e:
-                    raise Exception(f"Model did not return tool calls and content is not valid JSON. Raw response: {message.content}")
+                    raise Exception(f"Failed to parse JSON: {e}. Raw: {content[:200]}")
             
             if not extracted_json:
-                raise Exception(f"Failed to extract JSON from response. Raw response: {message.content}")
+                raise Exception(f"Failed to extract JSON from response. Raw: {message.content}")
             
             # Clean up all None and empty values
             def remove_empty(data):
@@ -199,8 +234,6 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     doc_id = doc_data['doc_id']
     
     # Combine text from all pages for extraction (or chunk if too large)
-    # For a hackathon, we might just take the first few pages for metadata
-    # and all pages for events/lessons.
     full_text = ""
     page_offsets = []
     for page in doc_data['pages']:
@@ -239,7 +272,6 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     
     # Process chunks in parallel with tqdm progress bar
     _extract_t0 = time.perf_counter()
-    _retry_count = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_to_idx = {
             executor.submit(extract_structured_data, chunk): (i, source_pages)
