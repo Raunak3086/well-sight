@@ -577,7 +577,7 @@ def chat_rag(req: RAGQuery):
 
     unique_sources = list(dict.fromkeys(sources))
 
-    # Core Mode: FAISS-only direct verbatim retrieval (No LLM latency, zero hallucination, verifiable proof)
+    # Core Mode: hybrid direct retrieval (no LLM call; verifiable evidence)
     if not req.explain_with_llm:
         # Build structured excerpt overview as answer
         formatted_excerpts = []
@@ -593,7 +593,7 @@ def chat_rag(req: RAGQuery):
             "excerpts": excerpts,
             "sources": unique_sources,
             "scope": scope_label,
-            "mode": "faiss_exact_retrieval",
+            "mode": "hybrid_retrieval_reranked",
             "llm_explained": False
         }
 
