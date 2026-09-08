@@ -1,4 +1,5 @@
 import os
+import time
 import pandas as pd
 from graph.loader import get_driver
 
@@ -143,9 +144,12 @@ def build_feature_table(output_path=None):
            size(formations) AS num_target_formations
     """
 
+    t0 = time.perf_counter()
     with driver.session() as session:
         result = session.run(query)
         data = [r.data() for r in result]
+    query_elapsed = time.perf_counter() - t0
+    print(f"  ⏱  Neo4j feature query: {query_elapsed:.2f}s | {len(data)} wells")
 
     driver.close()
 
@@ -200,8 +204,8 @@ def build_feature_table(output_path=None):
 
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         df.to_csv(output_path, index=False)
-        print(f"Built feature table with {len(df)} rows, "
-              f"{len(df.columns)} columns at {output_path}")
+        total_elapsed = time.perf_counter() - t0
+        print(f"  ⏱  Feature Engineering: {total_elapsed:.2f}s | {len(df)} rows × {len(df.columns)} columns")
         print(f"Feature columns: {sorted(df.columns.tolist())}")
         return df
     else:

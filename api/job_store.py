@@ -17,7 +17,10 @@ class JobStore:
     def __init__(self, path: str | Path = "data/pipeline_status.sqlite3"):
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connection() as db:
+        self._init_db()
+
+    def _init_db(self):
+        with sqlite3.connect(self.path) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS pipeline_jobs (
                     doc_id TEXT PRIMARY KEY,
@@ -25,11 +28,20 @@ class JobStore:
                     updated_at TEXT NOT NULL
                 )
             """)
+            db.commit()
 
     @contextmanager
     def _connection(self):
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(self.path)
         try:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS pipeline_jobs (
+                    doc_id TEXT PRIMARY KEY,
+                    status_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
             yield db
             db.commit()
         except Exception:

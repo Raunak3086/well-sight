@@ -22,3 +22,4 @@ joblib                # Used by ml/train_rf.py for model serialization
 xgboost               # Used by ml/ensemble.py
 reportlab             # Used by reports/pdf_generator.py
 pyjwt                 # Used by auth/jwt_auth.py
+tqdm                  # Progress bars for pipeline stages

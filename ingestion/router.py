@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import pdfplumber
 from pathlib import Path
 from .extract_pdf import extract_pdf_data
@@ -18,9 +19,11 @@ def process_document(file_path, output_dir="data/structured"):
         raise ValueError(f"Unsupported document type: {path.suffix or '<none>'}")
     doc_id = path.stem
     
+    t0 = time.perf_counter()
     if path.suffix.lower() == '.csv':
         print(f"Routing '{doc_id}' to CSV Extractor")
         pages_data = extract_csv_data(file_path)
+        extractor_used = "CSV"
     else:
         # Heuristic: check up to 3 pages for text density
         try:
@@ -32,15 +35,21 @@ def process_document(file_path, output_dir="data/structured"):
                     if total_text_len > 100:  # Digital PDF
                         print(f"Routing '{doc_id}' to Digital Extractor")
                         pages_data = extract_pdf_data(file_path)
+                        extractor_used = "Digital PDF"
                     else:
                         # Likely a scanned PDF
                         print(f"Routing '{doc_id}' to OCR Extractor")
                         pages_data = extract_ocr_data(file_path)
+                        extractor_used = "OCR"
                 else:
                     print(f"Document '{doc_id}' has no pages.")
                     return None
         except Exception as e:
             raise RuntimeError(f"Failed to process {file_path}: {e}") from e
+    parse_time = time.perf_counter() - t0
+    num_pages = len(pages_data) if pages_data else 0
+    total_chars = sum(len(p.get('raw_text', '')) for p in pages_data) if pages_data else 0
+    print(f"  ⏱  Parsing ({extractor_used}): {parse_time:.2f}s | {num_pages} pages | {total_chars:,} chars extracted")
 
     if not pages_data:
         raise RuntimeError(f"No extractable content found in {path.name}")
