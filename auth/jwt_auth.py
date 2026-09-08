@@ -43,7 +43,12 @@ SECRET_KEY: str = _get_secret_key()
 
 # ── FastAPI security scheme ──────────────────────────────────────────────────
 
-security = HTTPBearer()
+security = HTTPBearer(
+    scheme_name="HTTPBearer",
+    bearerFormat="JWT",
+    description="Enter the JWT access token received from POST /auth/login. (Swagger UI will automatically include the Bearer prefix).",
+)
+
 
 
 # ── Token helpers ────────────────────────────────────────────────────────────

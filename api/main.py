@@ -45,7 +45,96 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
 ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".csv"}
 
-app = FastAPI(title="NWIS API")
+ENABLE_API_DOCS = os.environ.get("ENABLE_API_DOCS", "true").strip().lower() in ("true", "1", "yes")
+
+OPENAPI_TAGS = [
+    {
+        "name": "Authentication",
+        "description": "User login, JWT token generation, and current authenticated identity inspection (`/auth/me`). Obtain a Bearer token here to authenticate all protected endpoints via the 'Authorize' button in Swagger.",
+    },
+    {
+        "name": "System Health",
+        "description": "Public liveness probe (`/health`), deep readiness check (`/ready`), and root API info (`/`).",
+    },
+    {
+        "name": "Wells & Geospatial",
+        "description": "Geospatial offset well discovery, marker exploration, well trajectories, pre-drill location risk assessment, and well correlation.",
+    },
+    {
+        "name": "Knowledge & RAG",
+        "description": "Vector semantic search over the drilling knowledge base (FAISS index) and LLM-assisted conversational Q&A with prompt-injection defense.",
+    },
+    {
+        "name": "Machine Learning",
+        "description": "Random Forest and ensemble risk prediction for drilling hazards (kicks, lost circulation, stuck pipe) and feature importances.",
+    },
+    {
+        "name": "Realtime Operations",
+        "description": "Drilling rig telemetry simulator lifecycle (`/realtime/start`, `/realtime/stop`), telemetry snapshots, and streaming via SSE (`/sse/realtime`) and WebSocket (`/ws/realtime`).",
+    },
+    {
+        "name": "Alerts",
+        "description": "Real-time hazard detection alerts (kicks, losses, stuck pipe), historical alert log, and engineer dismissal actions.",
+    },
+    {
+        "name": "Ingestion Pipeline",
+        "description": "Multi-format drilling document ingestion (PDF, CSV), OCR parsing, LLM entity extraction, and asynchronous status tracking.",
+    },
+    {
+        "name": "Reports & Analytics",
+        "description": "Automated pre-drill hazard assessment report generation in downloadable PDF format.",
+    },
+    {
+        "name": "User Management",
+        "description": "Admin-only user provisioning, role assignments (`admin`, `engineer`, `analyst`), account enable/disable, self-service password changes, and account deletion.",
+    },
+    {
+        "name": "Audit & Observability",
+        "description": "Tamper-evident audit trail query endpoint and operational system performance telemetry metrics.",
+    },
+]
+
+app = FastAPI(
+    title="National Well Intelligence System (NWIS) API",
+    description="""
+# National Well Intelligence System (NWIS) API
+
+Welcome to the interactive OpenAPI documentation for the **National Well Intelligence System (NWIS)** backend.
+
+## Interactive Swagger Testing Workflow
+
+1. **Obtain Token**: Send a `POST` request to `/auth/login` under the **Authentication** tag with demo credentials:
+   - **Admin**: `admin` / `admin123`
+   - **Engineer**: `engineer` / `drill2024`
+   - **Analyst**: `analyst` / `data2024`
+
+2. **Copy Token**: Copy the `access_token` string from the JSON response.
+3. **Authorize**: Click the green **Authorize** button at the top right of this Swagger UI page.
+4. **Enter Token**: Paste the token into the `Value` field (Swagger UI will automatically prefix `Bearer `).
+5. **Execute**: Test any protected endpoint interactively!
+
+## Role-Based Access Control (RBAC)
+- **Public**: `/`, `/health`, `/ready`, `/auth/login`
+- **Authenticated (Any Role)**: Geospatial well queries, FAISS knowledge search, RAG chat, ML risk inference, alerts history, and telemetry snapshots.
+- **Engineer or Admin**: `/ingest` (document ingestion), `/realtime/start` & `/realtime/stop`, `/alerts/{alert_id}/dismiss`, `/reports/generate`.
+- **Admin Only**: `/users` (CRUD, role changes, account lockouts), `/audit/logs`, `/metrics`.
+
+## Streaming & Real-Time Endpoints
+- **SSE**: `GET /sse/realtime?max_points=5` supports interactive testing directly in Swagger!
+- **WebSocket**: Connect to `ws://<host>:<port>/ws/realtime?token=<JWT>` or pass `Authorization: Bearer <JWT>` in headers.
+""",
+    version="1.0.0",
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
+    openapi_tags=OPENAPI_TAGS,
+    swagger_ui_parameters={
+        "persistAuthorization": True,
+        "displayRequestDuration": True,
+        "filter": True,
+    },
+)
+
 
 # ── CORS Hardening (Stage 11) ────────────────────────────────────────────────
 def _get_cors_origins() -> list[str]:
@@ -233,21 +322,62 @@ def pipeline_task(file_path: str, doc_id: str):
     print(f"[Pipeline] Finished for {file_path}")
 
 
+# ── Standard OpenAPI Response Schemas ────────────────────────────────────────
+
+COMMON_AUTH_RESPONSES = {
+    401: {"description": "Unauthorized: Missing, invalid, or expired Bearer token"},
+    429: {"description": "Too Many Requests: Rate limit exceeded"},
+}
+
+RBAC_ENGINEER_RESPONSES = {
+    401: {"description": "Unauthorized: Missing, invalid, or expired Bearer token"},
+    403: {"description": "Forbidden: Requires Engineer or Admin role"},
+    429: {"description": "Too Many Requests: Rate limit exceeded"},
+}
+
+RBAC_ADMIN_RESPONSES = {
+    401: {"description": "Unauthorized: Missing, invalid, or expired Bearer token"},
+    403: {"description": "Forbidden: Requires Admin role"},
+    429: {"description": "Too Many Requests: Rate limit exceeded"},
+}
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
-@app.get("/")
+@app.get(
+    "/",
+    tags=["System Health"],
+    summary="API Root Information",
+    description="Public endpoint. Returns operational status and API information.",
+    responses={200: {"description": "API status returned"}},
+)
 def read_root():
     return {"status": "NWIS API is running. Please interact via the Streamlit frontend."}
 
 
-@app.get("/health")
+@app.get(
+    "/health",
+    tags=["System Health"],
+    summary="Liveness Probe",
+    description="Public endpoint. Fast liveness check that does not touch databases, models, or external services. Always returns 200 OK when process is alive.",
+    responses={200: {"description": "Service is alive"}},
+)
 def health_check():
     """Liveness endpoint that never requires Neo4j, LLM, or model files."""
     return {"status": "ok", "service": "nwis-api"}
 
 
-@app.get("/ready")
+@app.get(
+    "/ready",
+    tags=["System Health"],
+    summary="Readiness Probe",
+    description="Public endpoint. Validates essential subsystem readiness (user store, vector index, Neo4j connectivity). Returns 200 if ready or degraded, 503 if critical authentication user store is unavailable.",
+    responses={
+        200: {"description": "Service is ready or operating in degraded mode"},
+        503: {"description": "Service is unready: critical databases unavailable"},
+    },
+)
 def readiness_check():
+
     """Readiness probe checking user store, vector index, and Neo4j status.
     Returns 200 if ready/degraded, 503 if critical authentication user store is unavailable.
     """
@@ -299,7 +429,17 @@ def readiness_check():
         },
     }
 
-@app.get("/pipeline_status/{doc_id}")
+@app.get(
+    "/pipeline_status/{doc_id}",
+    tags=["Ingestion Pipeline"],
+    summary="Check Document Ingestion Status",
+    description="Authenticated endpoint. Returns the current processing stage and progress (0.0 to 1.0) for a background ingestion task.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        200: {"description": "Pipeline status returned"},
+        404: {"description": "Status not found for given document ID"},
+    },
+)
 def get_pipeline_status(doc_id: str, _user: dict = Depends(get_current_user)):
     status = pipeline_status.get(doc_id) or job_store.get(doc_id)
     if status is None:
@@ -307,7 +447,18 @@ def get_pipeline_status(doc_id: str, _user: dict = Depends(get_current_user)):
     pipeline_status[doc_id] = status
     return status
 
-@app.post("/ingest")
+@app.post(
+    "/ingest",
+    tags=["Ingestion Pipeline"],
+    summary="Upload and Ingest Document [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Upload a drilling document (PDF or CSV) for asynchronous OCR, LLM extraction, and knowledge graph loading.",
+    responses={
+        **RBAC_ENGINEER_RESPONSES,
+        200: {"description": "Document received and pipeline queued in background"},
+        400: {"description": "Invalid filename or unsupported extension (only .pdf, .csv)"},
+        413: {"description": "Payload Too Large: File exceeds upload size limit"},
+    },
+)
 async def ingest_document(background_tasks: BackgroundTasks,
                           file: UploadFile = File(...),
                           _rate_limit: None = Depends(limiter_ingest),
@@ -360,14 +511,29 @@ async def ingest_document(background_tasks: BackgroundTasks,
     }
 
 
-@app.get("/ingestion/history")
+@app.get(
+    "/ingestion/history",
+    tags=["Ingestion Pipeline"],
+    summary="List Ingestion Job History",
+    description="Authenticated endpoint. Returns the most recent pipeline job records.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_ingestion_history(limit: int = 20, _user: dict = Depends(get_current_user)):
     """Returns the most recent pipeline job records for display in the UI."""
     jobs = job_store.list_recent(limit)
     return {"history": jobs}
 
 
-@app.get("/wells/nearby")
+@app.get(
+    "/wells/nearby",
+    tags=["Wells & Geospatial"],
+    summary="Find Nearby Wells",
+    description="Authenticated endpoint. Computes spatial proximity and returns offset wells within the specified radius (km) along with an interactive Folium map HTML.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        422: {"description": "Validation Error: Coordinates or radius out of valid range"},
+    },
+)
 def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0, _user: dict = Depends(get_current_user)):
     try:
         validate_location(lat, lon, radius_km)
@@ -377,7 +543,16 @@ def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0, _user: dic
     return {"wells": wells, "map_html": m.get_root().render()}
 
 
-@app.get("/wells/{well_id}")
+@app.get(
+    "/wells/{well_id}",
+    tags=["Wells & Geospatial"],
+    summary="Get Well Details and Trajectory",
+    description="Authenticated endpoint. Retrieves a single well's full profile including geological formation tops, casing program, drilling events, and equipment.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        404: {"description": "Well ID not found"},
+    },
+)
 def get_well_by_id(well_id: str, _user: dict = Depends(get_current_user)):
     """Retrieve a single well and its related data by well_id."""
     from graph.loader import get_driver
@@ -440,7 +615,16 @@ def get_well_by_id(well_id: str, _user: dict = Depends(get_current_user)):
 # Merges Map + Risk: auto-discovers nearby wells & computes enriched offset stats
 # ─────────────────────────────────────────────────────────────────────────────
 
-@app.post("/assess_location")
+@app.post(
+    "/assess_location",
+    tags=["Wells & Geospatial"],
+    summary="Pre-Drill Location Risk Assessment",
+    description="Authenticated endpoint. Unified assessment combining spatial offset wells, formation baselines, ML risk scoring, and interactive map generation.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        422: {"description": "Validation Error: Coordinates or radius out of valid range"},
+    },
+)
 def assess_location(
     req: LocationQuery,
     _user: dict = Depends(get_current_user),
@@ -701,7 +885,17 @@ def _compute_risk_factors(stats, req):
 # When lat/lon/radius provided, only answers from nearby wells' data
 # ─────────────────────────────────────────────────────────────────────────────
 
-@app.post("/chat")
+@app.post(
+    "/chat",
+    tags=["Knowledge & RAG"],
+    summary="Conversational Drilling Assistant (RAG)",
+    description="Authenticated endpoint. Queries the FAISS knowledge index and uses LLM generation to answer technical drilling questions with prompt injection defense.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        400: {"description": "Query cannot be empty or invalid"},
+        503: {"description": "Search index empty or unavailable"},
+    },
+)
 def chat_rag(
     req: RAGQuery,
     _user: dict = Depends(get_current_user),
@@ -773,31 +967,23 @@ def chat_rag(
 
     # Core Mode: hybrid direct retrieval (no LLM call; verifiable evidence)
     if not req.explain_with_llm:
-        # Build structured excerpt overview as answer
-        formatted_excerpts = []
-        for i, ex in enumerate(excerpts, 1):
-            formatted_excerpts.append(
-                f"**Excerpt {i} — {ex['source_label']}** (Distance: {ex['similarity_distance']}):\n"
-                f"> \"{ex['text']}\""
-            )
-        direct_answer = "\n\n".join(formatted_excerpts)
-
         return {
-            "answer": direct_answer,
+            "answer": "\n\n".join(e["text"] for e in excerpts[:2]),
             "excerpts": excerpts,
             "sources": unique_sources,
             "scope": scope_label,
-            "mode": "hybrid_retrieval_reranked",
+            "mode": "vector_retrieval_only",
             "llm_explained": False
         }
 
     # Optional Mode: LLM Plain-Language Explanation
     system_prompt = (
-        "You are a drilling expert assistant. "
-        "Provide a clear, plain-language explanation answering the user's question "
-        "based strictly on the provided report excerpts. Always cite specific wells or reports."
+        "You are an expert drilling engineer assistant for the National Well Intelligence System. "
+        "Answer the user's question using ONLY the provided drilling context excerpts. "
+        "Be concise, technical, and precise. Cite the specific well and source where relevant. "
+        "If the context does not contain enough information, state what is missing clearly."
     )
-    prompt = f"Context:\n{context}\n\nQuestion: {query_clean}"
+    prompt = f"Question: {query_clean}\n\nDrilling Context:\n{context}\n\nPlease provide a clear, professional answer with recommendations based on this historical data:"
 
     try:
         response = client.chat.completions.create(
@@ -823,7 +1009,16 @@ def chat_rag(
 
 # ── Existing endpoints (backward compatible) ────────────────────────────────
 
-@app.post("/predict_risk")
+@app.post(
+    "/predict_risk",
+    tags=["Machine Learning"],
+    summary="Predict Drilling Risk (Random Forest)",
+    description="Authenticated endpoint. Predicts hazard risk classification (low/medium/high) and class probabilities using the trained Random Forest model.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        503: {"description": "ML model file not found or failed to load"},
+    },
+)
 def predict_risk_endpoint(req: RiskQuery, _user: dict = Depends(get_current_user)):
     features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     result = predict_risk(features)
@@ -832,7 +1027,16 @@ def predict_risk_endpoint(req: RiskQuery, _user: dict = Depends(get_current_user
     return result
 
 
-@app.get("/model/feature_importances")
+@app.get(
+    "/model/feature_importances",
+    tags=["Machine Learning"],
+    summary="Get ML Feature Importances",
+    description="Authenticated endpoint. Returns the relative Gini importance of each feature in the Random Forest hazard model.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        503: {"description": "Feature importances file not available"},
+    },
+)
 def get_feature_importances(_user: dict = Depends(get_current_user)):
     fi_path = os.path.join(BASE_DIR, "data", "models", "feature_importances.csv")
     if not os.path.exists(fi_path):
@@ -865,7 +1069,13 @@ class SimulatorConfig(BaseModel):
     radius_km: Optional[float] = 10.0
 
 
-@app.post("/realtime/start")
+@app.post(
+    "/realtime/start",
+    tags=["Realtime Operations"],
+    summary="Start Drilling Rig Simulator [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Starts synthetic rig telemetry generator with formation profile, sensor noise, and configurable interval.",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
 def start_simulator(config: SimulatorConfig, _user: dict = Depends(require_role("admin", "engineer"))):
     """Starts the drilling simulator with the given configuration.
     If lat/lon provided, loads offset baselines for proactive alerts."""
@@ -932,7 +1142,13 @@ def start_simulator(config: SimulatorConfig, _user: dict = Depends(require_role(
             "target_depth": config.target_depth}
 
 
-@app.post("/realtime/stop")
+@app.post(
+    "/realtime/stop",
+    tags=["Realtime Operations"],
+    summary="Stop Drilling Rig Simulator [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Stops the running telemetry simulator and releases active simulation resources.",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
 def stop_simulator(_user: dict = Depends(require_role("admin", "engineer"))):
     """Stops the running simulator."""
     global _simulator
@@ -951,7 +1167,16 @@ def stop_simulator(_user: dict = Depends(require_role("admin", "engineer"))):
     return {"status": "not_running"}
 
 
-@app.get("/realtime/snapshot")
+@app.get(
+    "/realtime/snapshot",
+    tags=["Realtime Operations"],
+    summary="Get Current Telemetry Snapshot",
+    description="Authenticated endpoint. Returns a single instantaneous telemetry sensor data point (ROP, WOB, RPM, Torque, Mud In/Out, Gas) and active alerts.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        400: {"description": "Simulator not started. POST /realtime/start first."},
+    },
+)
 def get_snapshot(_user: dict = Depends(get_current_user)):
     """Returns a single current data point from the simulator."""
     if not _simulator or not getattr(_simulator, "running", False):
@@ -961,6 +1186,27 @@ def get_snapshot(_user: dict = Depends(get_current_user)):
     return {
         "data": point,
         "alerts": [a.to_dict() for a in alerts],
+    }
+
+
+@app.get(
+    "/ws/realtime/info",
+    tags=["Realtime Operations"],
+    summary="WebSocket Telemetry Specification",
+    description="Informational endpoint documenting the /ws/realtime WebSocket connection requirements, JWT query parameter authentication, and JSON message schemas.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def websocket_info(_user: dict = Depends(get_current_user)):
+    """Specification of the /ws/realtime WebSocket protocol for external clients."""
+    return {
+        "endpoint": "/ws/realtime",
+        "protocol": "ws",
+        "authentication": {
+            "query_parameter": "?token=<JWT_ACCESS_TOKEN>",
+            "header": "Authorization: Bearer <JWT_ACCESS_TOKEN>",
+        },
+        "description": "Stream of DrillingDataPoint JSON messages and active alerts at configured interval_sec.",
+        "test_instructions": "Connect using a WebSocket client (Postman, wscat, Python websockets) with a valid token query parameter.",
     }
 
 
@@ -1011,38 +1257,86 @@ async def websocket_realtime(websocket: WebSocket, token: Optional[str] = Query(
         print(f"WebSocket error: {e}")
 
 
-@app.get("/sse/realtime")
-async def sse_realtime(_user: dict = Depends(get_current_user)):
+@app.get(
+    "/sse/realtime",
+    tags=["Realtime Operations"],
+    summary="Stream Realtime Telemetry via SSE",
+    description="Authenticated endpoint. Server-Sent Events stream yielding JSON drilling telemetry data and proactive alerts. Set `max_points` (e.g. 5) to receive a bounded stream and close cleanly (ideal for testing in Swagger UI).",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        200: {
+            "description": "SSE event stream emitting `data: { ... }\\n\\n` events",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        400: {"description": "Simulator not started. POST /realtime/start first."},
+    },
+)
+async def sse_realtime(
+    request: Request,
+    max_points: Optional[int] = Query(None, description="Optional maximum number of data points to stream before closing the connection"),
+    _user: dict = Depends(get_current_user),
+):
     """Server-Sent Events endpoint for real-time drilling data.
     Alternative to WebSocket for clients that don't support WS."""
     if not _simulator or not getattr(_simulator, "running", False):
         raise HTTPException(status_code=400, detail="Simulator not started.")
 
+    sim = _simulator
+
     async def event_generator():
-        async for point in _simulator.stream():
+        count = 0
+        async for point in sim.stream():
+            if await request.is_disconnected():
+                break
             alerts = _alert_engine.evaluate(point)
             data = json_module.dumps({
                 "data": point,
                 "alerts": [a.to_dict() for a in alerts],
             })
             yield f"data: {data}\n\n"
+            count += 1
+            if max_points is not None and count >= max_points:
+                break
+            if not getattr(sim, "running", False):
+                break
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-@app.get("/alerts/active")
+@app.get(
+    "/alerts/active",
+    tags=["Alerts"],
+    summary="Get Active Real-Time Alerts",
+    description="Authenticated endpoint. Returns all currently triggered alerts (kicks, mud losses, stuck pipe indicators, torque spikes).",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_active_alerts(_user: dict = Depends(get_current_user)):
     """Returns all currently active alerts."""
     return _alert_engine.get_active_alerts()
 
 
-@app.get("/alerts/history")
+@app.get(
+    "/alerts/history",
+    tags=["Alerts"],
+    summary="Get Historical Alert Log",
+    description="Authenticated endpoint. Returns chronological log of recent alerts and dismissal records.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_alert_history(limit: int = 50, _user: dict = Depends(get_current_user)):
     """Returns recent alert history."""
     return _alert_engine.get_alert_history(limit)
 
 
-@app.post("/alerts/{alert_id}/dismiss")
+@app.post(
+    "/alerts/{alert_id}/dismiss",
+    tags=["Alerts"],
+    summary="Dismiss Active Alert [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Dismisses an active alert with engineer acknowledgement.",
+    responses={
+        **RBAC_ENGINEER_RESPONSES,
+        404: {"description": "Alert not found"},
+    },
+)
 def dismiss_alert(alert_id: str, _user: dict = Depends(require_role("admin", "engineer"))):
     """Dismisses a specific alert."""
     if _alert_engine.dismiss_alert(alert_id):
@@ -1065,7 +1359,13 @@ def dismiss_alert(alert_id: str, _user: dict = Depends(require_role("admin", "en
 # data across wells based on depth and formation
 # ─────────────────────────────────────────────────────────────────────────────
 
-@app.get("/wells/correlation")
+@app.get(
+    "/wells/correlation",
+    tags=["Wells & Geospatial"],
+    summary="Depth-Formation Well Correlation",
+    description="Authenticated endpoint. Correlates multiple wells by formation markers, event depths, casing programs, and mud weight profiles.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0, _user: dict = Depends(get_current_user)):
     """Returns depth-aligned formation and event data for nearby wells,
     enabling side-by-side wellbore comparison.
@@ -1150,7 +1450,13 @@ def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0, _user:
 # Fulfills PS-26121 requirement (iii): searchable knowledge repository
 # ─────────────────────────────────────────────────────────────────────────────
 
-@app.get("/knowledge/browse")
+@app.get(
+    "/knowledge/browse",
+    tags=["Knowledge & RAG"],
+    summary="Browse Knowledge Base",
+    description="Authenticated endpoint. Browse historical drilling experiences, lessons learned, and NPT records filtered by event type, formation, or well ID.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def browse_knowledge(
     event_type: Optional[str] = None,
     formation: Optional[str] = None,
@@ -1210,7 +1516,13 @@ def browse_knowledge(
     return {"records": records, "total": len(records)}
 
 
-@app.get("/knowledge/event_types")
+@app.get(
+    "/knowledge/event_types",
+    tags=["Knowledge & RAG"],
+    summary="List Known Drilling Event Types",
+    description="Authenticated endpoint. Returns all distinct hazard and operational event types recorded in the knowledge base.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_event_types(_user: dict = Depends(get_current_user)):
     """Returns all distinct event types in the knowledge base."""
     from graph.loader import get_driver
@@ -1235,7 +1547,13 @@ def get_event_types(_user: dict = Depends(get_current_user)):
     return types
 
 
-@app.get("/knowledge/formations")
+@app.get(
+    "/knowledge/formations",
+    tags=["Knowledge & RAG"],
+    summary="List Known Formations",
+    description="Authenticated endpoint. Returns all distinct geological formation names recorded in the knowledge base.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_formations(_user: dict = Depends(get_current_user)):
     """Returns all distinct formations in the knowledge base."""
     from graph.loader import get_driver
@@ -1267,7 +1585,23 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-@app.post("/auth/login")
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+@app.post(
+    "/auth/login",
+    response_model=LoginResponse,
+    tags=["Authentication"],
+    summary="User Login",
+    description="Public endpoint. Authenticate using username and password to obtain a JWT Bearer access token for the 'Authorize' button in Swagger UI.",
+    responses={
+        200: {"description": "Authentication successful, returns JWT access token"},
+        400: {"description": "Username or password cannot be empty"},
+        401: {"description": "Invalid credentials or disabled account"},
+        429: {"description": "Rate limit exceeded (10 requests/minute)"},
+    },
+)
 def login(req: LoginRequest, _rate_limit: None = Depends(limiter_login)):
     clean_username = req.username.strip() if req.username else ""
     if not clean_username or not req.password:
@@ -1297,21 +1631,47 @@ def login(req: LoginRequest, _rate_limit: None = Depends(limiter_login)):
     )
     return {"access_token": token, "token_type": "bearer"}
 
-@app.get("/auth/me")
+@app.get(
+    "/auth/me",
+    tags=["Authentication"],
+    summary="Current User Profile",
+    description="Authenticated endpoint. Returns decoded token claims and account information for the caller.",
+    responses=COMMON_AUTH_RESPONSES,
+)
 def get_me(user: dict = Depends(get_current_user)):
     return user
 
 
 # ── User Management Endpoints (Admin & Self-Service) ─────────────────────────
 
-@app.get("/users", response_model=list[UserResponse])
+@app.get(
+    "/users",
+    response_model=list[UserResponse],
+    tags=["User Management"],
+    summary="List All Users [Admin Only]",
+    description="Role: Admin required. Returns all registered user accounts with roles and active status.",
+    responses=RBAC_ADMIN_RESPONSES,
+)
 def get_all_users(_admin: dict = Depends(require_role("admin"))):
     """List all registered users. Admin only."""
     users = list_users()
     return [sanitize_user(u) for u in users]
 
 
-@app.post("/users", response_model=UserResponse, status_code=201)
+@app.post(
+    "/users",
+    response_model=UserResponse,
+    status_code=201,
+    tags=["User Management"],
+    summary="Create New User [Admin Only]",
+    description="Role: Admin required. Creates a new user account with bcrypt password hashing and assigned role (`admin`, `engineer`, or `analyst`).",
+    responses={
+        **RBAC_ADMIN_RESPONSES,
+        201: {"description": "User created successfully"},
+        400: {"description": "Invalid username, role, or password length"},
+        409: {"description": "Username already exists"},
+    },
+)
 def create_new_user(
     req: UserCreate,
     _admin: dict = Depends(require_role("admin")),
@@ -1341,7 +1701,18 @@ def create_new_user(
     return sanitize_user(user)
 
 
-@app.get("/users/{user_id}", response_model=UserResponse)
+@app.get(
+    "/users/{user_id}",
+    response_model=UserResponse,
+    tags=["User Management"],
+    summary="Get User Details [Admin or Self]",
+    description="Role: Admin can view any user; other users can only view their own user profile.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        403: {"description": "Forbidden: Cannot access other users' data"},
+        404: {"description": "User not found"},
+    },
+)
 def get_user_details(user_id: int, current_user: dict = Depends(get_current_user)):
     """Retrieve user details. Admin can view any user; other users can only view themselves."""
     user = get_user_by_id(user_id)
@@ -1352,7 +1723,18 @@ def get_user_details(user_id: int, current_user: dict = Depends(get_current_user
     return sanitize_user(user)
 
 
-@app.patch("/users/{user_id}", response_model=UserResponse)
+@app.patch(
+    "/users/{user_id}",
+    response_model=UserResponse,
+    tags=["User Management"],
+    summary="Update User Role or Status [Admin Only]",
+    description="Role: Admin required. Update user role or active status. Prevents privilege escalation, admin self-demotion, or self-lockout.",
+    responses={
+        **RBAC_ADMIN_RESPONSES,
+        400: {"description": "Self-demotion or invalid role update rejected"},
+        404: {"description": "User not found"},
+    },
+)
 def modify_user(
     user_id: int,
     req: UserUpdate,
@@ -1388,7 +1770,18 @@ def modify_user(
     return sanitize_user(updated)
 
 
-@app.post("/users/{user_id}/password")
+@app.post(
+    "/users/{user_id}/password",
+    tags=["User Management"],
+    summary="Reset User Password [Admin or Self]",
+    description="Role: Users can change their own password (requiring current password); Admins can reset any user's password directly.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        400: {"description": "Password too short or current password incorrect"},
+        403: {"description": "Forbidden: Cannot change password of another user"},
+        404: {"description": "User not found"},
+    },
+)
 def change_password(
     user_id: int,
     req: PasswordChangeRequest,
@@ -1430,7 +1823,17 @@ def change_password(
     return {"status": "password_updated", "user_id": user_id}
 
 
-@app.delete("/users/{user_id}")
+@app.delete(
+    "/users/{user_id}",
+    tags=["User Management"],
+    summary="Delete User Account [Admin Only]",
+    description="Role: Admin required. Permanently removes a user account. Prevents administrators from deleting their own account.",
+    responses={
+        **RBAC_ADMIN_RESPONSES,
+        400: {"description": "Cannot delete own account"},
+        404: {"description": "User not found"},
+    },
+)
 def remove_user(
     user_id: int,
     current_user: dict = Depends(require_role("admin")),
@@ -1459,7 +1862,16 @@ def remove_user(
 
 # ── Ensemble ML endpoints ───────────────────────────────────────────────────
 
-@app.post("/predict_ensemble")
+@app.post(
+    "/predict_ensemble",
+    tags=["Machine Learning"],
+    summary="Predict Risk via Ensemble Model",
+    description="Authenticated endpoint. Combines multiple machine learning algorithms for robust drilling hazard estimation.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        503: {"description": "Ensemble models unavailable"},
+    },
+)
 def predict_ensemble_endpoint(req: RiskQuery, _user: dict = Depends(get_current_user)):
     features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     result = predict_ensemble(features)
@@ -1472,10 +1884,22 @@ def predict_ensemble_endpoint(req: RiskQuery, _user: dict = Depends(get_current_
 from fastapi.responses import FileResponse
 import tempfile
 
-@app.post("/reports/generate")
+@app.post(
+    "/reports/generate",
+    tags=["Reports & Analytics"],
+    summary="Generate Pre-Drill PDF Report [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Runs full location assessment and generates a formatted pre-drill hazard assessment PDF report.",
+    responses={
+        **RBAC_ENGINEER_RESPONSES,
+        200: {
+            "description": "Pre-drill hazard report PDF stream",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+    },
+)
 def generate_report(
     req: LocationQuery,
-    _user: dict = Depends(get_current_user),
+    _user: dict = Depends(require_role("admin", "engineer")),
     _rate_limit: None = Depends(limiter_expensive),
 ):
     # Run assessment
@@ -1506,7 +1930,13 @@ def generate_report(
 
 # ── Audit & Observability Endpoints (Admin Only) ─────────────────────────────
 
-@app.get("/audit/logs")
+@app.get(
+    "/audit/logs",
+    tags=["Audit & Observability"],
+    summary="Query Audit Logs [Admin Only]",
+    description="Role: Admin required. Query immutable, tamper-evident security and operational audit trail.",
+    responses=RBAC_ADMIN_RESPONSES,
+)
 def query_audit_logs(
     limit: int = 100,
     action: Optional[str] = None,
@@ -1517,7 +1947,14 @@ def query_audit_logs(
     return get_audit_logs(limit=min(limit, 500), action=action, username=username)
 
 
-@app.get("/metrics")
+@app.get(
+    "/metrics",
+    tags=["Audit & Observability"],
+    summary="Operational Metrics Summary [Admin Only]",
+    description="Role: Admin required. Returns API request counters, latency percentiles, error rates, and system uptime.",
+    responses=RBAC_ADMIN_RESPONSES,
+)
 def metrics_endpoint(_admin: dict = Depends(require_role("admin"))):
     """Admin-only observability metrics summary."""
     return get_metrics_summary()
+
