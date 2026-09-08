@@ -12,7 +12,7 @@ import { cn, lithologyColor, eventIcon } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 
-export default function CorrelationPage() {
+function CorrelationContent() {
   const searchParams = useSearchParams();
   const [lat, setLat] = useState(searchParams.get('lat') || '27.4728');
   const [lon, setLon] = useState(searchParams.get('lon') || '94.912');
@@ -200,3 +200,12 @@ export default function CorrelationPage() {
     </ContentLayout>
   );
 }
+
+export default function CorrelationPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <CorrelationContent />
+    </React.Suspense>
+  );
+}
+

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -19,7 +20,7 @@ type Message = {
   llm_explained?: boolean;
 };
 
-export default function ChatPage() {
+function ChatContent() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -30,6 +31,8 @@ export default function ChatPage() {
   const [radius, setRadius] = useState('20');
 
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const searchParams = useSearchParams();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -68,6 +71,16 @@ export default function ChatPage() {
       setLoading(false);
     }
   };
+
+  // Auto-send query from URL search param (e.g. from Topbar search)
+  useEffect(() => {
+    const q = searchParams.get('query');
+    if (q && q.trim()) {
+      handleSend(q.trim());
+    }
+    // Only run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const suggestions = [
     "What are the common hazards in the Zechstein formation?",
@@ -259,3 +272,12 @@ export default function ChatPage() {
     </ContentLayout>
   );
 }
+
+export default function ChatPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <ChatContent />
+    </React.Suspense>
+  );
+}
+

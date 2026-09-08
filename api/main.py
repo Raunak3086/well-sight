@@ -1,4 +1,4 @@
-from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import asyncio
@@ -208,7 +208,8 @@ def get_pipeline_status(doc_id: str):
 
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks,
-                          file: UploadFile = File(...)):
+                          file: UploadFile = File(...),
+                          _user: dict = Depends(get_current_user)):
     original_name = Path(file.filename or "").name
     extension = Path(original_name).suffix.lower()
     if not original_name or extension not in ALLOWED_UPLOAD_EXTENSIONS:
@@ -242,6 +243,13 @@ async def ingest_document(background_tasks: BackgroundTasks,
         "message": f"Document {original_name} received and pipeline started in background.",
         "doc_id": doc_id
     }
+
+
+@app.get("/ingestion/history")
+def get_ingestion_history(limit: int = 20):
+    """Returns the most recent pipeline job records for display in the UI."""
+    jobs = job_store.list_recent(limit)
+    return {"history": jobs}
 
 
 @app.get("/wells/nearby")
@@ -735,7 +743,7 @@ class SimulatorConfig(BaseModel):
 
 
 @app.post("/realtime/start")
-def start_simulator(config: SimulatorConfig):
+def start_simulator(config: SimulatorConfig, _user: dict = Depends(get_current_user)):
     """Starts the drilling simulator with the given configuration.
     If lat/lon provided, loads offset baselines for proactive alerts."""
     global _simulator, _alert_engine
@@ -791,7 +799,7 @@ def start_simulator(config: SimulatorConfig):
 
 
 @app.post("/realtime/stop")
-def stop_simulator():
+def stop_simulator(_user: dict = Depends(get_current_user)):
     """Stops the running simulator."""
     global _simulator
     if _simulator:
@@ -1093,8 +1101,6 @@ def login(req: LoginRequest):
     token = create_token(req.username, user["role"])
     return {"access_token": token, "token_type": "bearer"}
 
-from fastapi import Depends
-
 @app.get("/auth/me")
 def get_me(user: dict = Depends(get_current_user)):
     return user
@@ -1116,7 +1122,7 @@ from fastapi.responses import FileResponse
 import tempfile
 
 @app.post("/reports/generate")
-def generate_report(req: LocationQuery):
+def generate_report(req: LocationQuery, _user: dict = Depends(get_current_user)):
     # Run assessment
     assessment_data = assess_location(req)
     

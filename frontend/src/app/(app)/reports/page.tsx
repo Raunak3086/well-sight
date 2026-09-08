@@ -7,8 +7,9 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { MetricCard } from '@/components/domain/MetricCard';
-import { generateReport } from '@/lib/api';
+import { generateReport, assessLocation } from '@/lib/api';
 import { FileDown, FileText, CheckCircle2, Loader2, Calendar } from 'lucide-react';
+import type { LocationAssessment } from '@/lib/types';
 
 export default function ReportsPage() {
   const [lat, setLat] = useState('27.4728');
@@ -16,17 +17,23 @@ export default function ReportsPage() {
   const [radius, setRadius] = useState('15');
   const [depth, setDepth] = useState('3500');
   const [generating, setGenerating] = useState(false);
+  const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
 
   const handleGenerate = async () => {
     setGenerating(true);
     try {
-      await generateReport({
+      const params = {
         lat: parseFloat(lat),
         lon: parseFloat(lon),
         radius_km: parseFloat(radius),
         total_depth: parseFloat(depth),
-      });
-      alert("Report generated successfully!");
+      };
+      // Fetch assessment data for live metrics and trigger PDF download
+      const [assessData] = await Promise.all([
+        assessLocation(params),
+        generateReport(params),
+      ]);
+      setAssessment(assessData);
     } catch (e) {
       console.error(e);
     } finally {
@@ -72,9 +79,23 @@ export default function ReportsPage() {
           </Card>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <MetricCard title="Historical Wells" value="12" subtitle="in 15km radius" />
-            <MetricCard title="Identified Hazards" value="4" subtitle="requires mitigation" />
-            <MetricCard title="Confidence Score" value="87%" subtitle="based on data density" />
+            <MetricCard
+              title="Historical Wells"
+              value={assessment ? assessment.offset_stats.num_offset_wells.toString() : '—'}
+              subtitle={`in ${radius}km radius`}
+            />
+            <MetricCard
+              title="Identified Hazards"
+              value={assessment ? assessment.risk_factors.length.toString() : '—'}
+              subtitle="requires mitigation"
+            />
+            <MetricCard
+              title="Confidence Score"
+              value={assessment
+                ? `${Math.round((assessment.risk_prediction.high_risk_probability ?? assessment.risk_prediction.heuristic_confidence ?? 0) * 100)}%`
+                : '—'}
+              subtitle="based on data density"
+            />
           </div>
 
           <Card>

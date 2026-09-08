@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { getWellCorrelation, browseKnowledge } from '@/lib/api';
+import { getWellById, browseKnowledge } from '@/lib/api';
 import type { CorrelationWell, KnowledgeRecord } from '@/lib/types';
 import { lithologyColor } from '@/lib/utils';
 import {
@@ -33,10 +33,6 @@ import {
   Search,
   BookOpen,
 } from 'lucide-react';
-
-const DEFAULT_LAT = 27.4728;
-const DEFAULT_LON = 94.912;
-const DEFAULT_RADIUS = 50;
 
 function getEventBadgeVariant(eventType: string): BadgeVariant {
   const t = (eventType || '').toLowerCase();
@@ -63,25 +59,11 @@ export default function WellDetailsPage() {
     setError(null);
 
     try {
-      // 1. Fetch correlation data using default reference coordinates
-      // 2. Fetch knowledge base records for this well
-      const [correlationRes, knowledgeRes] = await Promise.allSettled([
-        getWellCorrelation(DEFAULT_LAT, DEFAULT_LON, DEFAULT_RADIUS),
+      // Fetch well details directly by ID + knowledge records in parallel
+      const [wellRes, knowledgeRes] = await Promise.allSettled([
+        getWellById(decodedWellId),
         browseKnowledge({ well_id: decodedWellId, limit: 50 }),
       ]);
-
-      let matchingWell: CorrelationWell | null = null;
-
-      if (correlationRes.status === 'fulfilled' && correlationRes.value?.wells) {
-        const wells = correlationRes.value.wells;
-        matchingWell =
-          wells.find(
-            (w) =>
-              w.well_id === decodedWellId ||
-              w.well_id.toLowerCase() === decodedWellId.toLowerCase() ||
-              w.name?.toLowerCase() === decodedWellId.toLowerCase()
-          ) || null;
-      }
 
       if (knowledgeRes.status === 'fulfilled' && knowledgeRes.value?.records) {
         setKnowledgeRecords(knowledgeRes.value.records);
@@ -89,13 +71,49 @@ export default function WellDetailsPage() {
         setKnowledgeRecords([]);
       }
 
-      if (!matchingWell) {
-        // If not found by direct ID, check if there's any fallback or create mock reference if needed
-        setError(`Well "${decodedWellId}" could not be found in offset area.`);
+      if (wellRes.status === 'rejected') {
+        const err = wellRes.reason as any;
+        // 404 from backend means well genuinely not found
+        if (err?.status === 404) {
+          setError(`Well "${decodedWellId}" was not found in the knowledge graph.`);
+        } else {
+          setError(err?.message || 'Failed to load well details. Please try again.');
+        }
         setWell(null);
-      } else {
-        setWell(matchingWell);
+        return;
       }
+
+      // Map backend response to CorrelationWell shape:
+      // Backend returns: { well_id, name, lat, lon, total_depth_m, drilling_events, formations, casing_program, equipment }
+      // CorrelationWell expects: { well_id, name, lat, lon, total_depth_m, events, formations, casings }
+      const raw = wellRes.value as any;
+      const mapped: CorrelationWell = {
+        well_id: raw.well_id,
+        name: raw.name,
+        lat: raw.lat ?? 0,
+        lon: raw.lon ?? 0,
+        total_depth_m: raw.total_depth_m,
+        events: (raw.drilling_events || []).map((e: any) => ({
+          type: e.type,
+          depth_m: e.depth_m,
+          description: e.description,
+          npt_hours: e.npt_hours,
+          mud_weight_ppg: e.mud_weight_ppg,
+        })),
+        formations: (raw.formations || []).map((f: any) => ({
+          name: f.name,
+          lithology: f.lithology,
+          top_depth_m: f.top_depth_m,
+          base_depth_m: f.base_depth_m,
+        })),
+        casings: (raw.casing_program || []).map((c: any) => ({
+          type: c.casing_type,
+          depth_m: c.setting_depth_m,
+          size_in: c.size_inches,
+        })),
+      };
+
+      setWell(mapped);
     } catch (err: any) {
       console.error('Error fetching well details:', err);
       setError(err?.message || 'Failed to load well details. Please try again.');

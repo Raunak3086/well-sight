@@ -197,6 +197,24 @@ def generate_well(well_index: int, basin_name: str, basin: dict) -> dict:
 
     equipment = random.sample(EQUIPMENT_POOL, k=random.randint(3, 6))
 
+    # Generate lessons learned text from events for FAISS RAG indexing
+    lessons_parts = []
+    for ev in drilling_events:
+        etype = ev["event_type"].replace("_", " ")
+        depth_str = f"{ev['depth_m']}m"
+        npt_str = f"{ev['npt_hours']}h NPT"
+        sev = ev.get("severity", "medium")
+        lessons_parts.append(
+            f"{etype.title()} event at {depth_str} ({sev} severity, {npt_str}): "
+            f"{ev['description']}. "
+            f"Mud weight at event: {ev['mud_weight_ppg']} ppg."
+        )
+    lessons_learned_text = (
+        " | ".join(lessons_parts)
+        if lessons_parts
+        else f"No significant incidents recorded for {well_name} in {field} field."
+    )
+
     return {
         "well_id": well_id,
         "well_name": well_name,
@@ -213,6 +231,7 @@ def generate_well(well_index: int, basin_name: str, basin: dict) -> dict:
         "casing_program": casing_program,
         "drilling_events": drilling_events,
         "equipment": equipment,
+        "lessons_learned_text": lessons_learned_text,
         "_synthetic": True,
         "_basin": basin_name,
     }

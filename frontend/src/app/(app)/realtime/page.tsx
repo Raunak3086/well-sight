@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody } from '@/components/ui/Card';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { GaugeCard } from '@/components/domain/GaugeCard';
 import { AlertCard } from '@/components/domain/AlertCard';
 import { ChartContainer } from '@/components/charts/ChartContainer';
-import { startSimulator, stopSimulator, getRealtimeSnapshot, getActiveAlerts } from '@/lib/api';
+import { startSimulator, stopSimulator, createRealtimeWebSocket, dismissAlert } from '@/lib/api';
 import { DrillingDataPoint, Alert } from '@/lib/types';
 import { Play, Square } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -21,34 +21,54 @@ export default function RealTimePage() {
   const [snapshot, setSnapshot] = useState<DrillingDataPoint | null>(null);
   const [history, setHistory] = useState<DrillingDataPoint[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
 
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (running) {
-      interval = setInterval(async () => {
-        try {
-          const snap = await getRealtimeSnapshot();
-          setSnapshot(snap.data);
-          setHistory(prev => [...prev.slice(-49), snap.data]);
-          const activeAlerts = await getActiveAlerts();
-          setAlerts(activeAlerts);
-        } catch (e) {
-          console.error(e);
-        }
-      }, 2000);
+  // Teardown WebSocket cleanly
+  const closeWs = useCallback(() => {
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
     }
-    return () => clearInterval(interval);
-  }, [running, wellId]);
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => () => closeWs(), [closeWs]);
 
   const handleStart = async () => {
     await startSimulator({ well_id: wellId, target_depth: parseFloat(targetDepth) });
     setRunning(true);
     setHistory([]);
+
+    // Open WebSocket — receives { type, data, alerts, active_alert_count } frames
+    closeWs();
+    wsRef.current = createRealtimeWebSocket(
+      (msg) => {
+        if (msg.data) {
+          setSnapshot(msg.data);
+          setHistory(prev => [...prev.slice(-49), msg.data]);
+        }
+        if (msg.alerts) {
+          setAlerts(msg.alerts);
+        }
+      },
+      (err) => console.error('WS error:', err),
+      () => setRunning(false), // server closed the connection (sim finished)
+    );
   };
 
   const handleStop = async () => {
+    closeWs();
     await stopSimulator();
     setRunning(false);
+  };
+
+  const handleDismiss = async (alertId: string) => {
+    try {
+      await dismissAlert(alertId);
+      setAlerts(prev => prev.filter(a => a.alert_id !== alertId));
+    } catch (e) {
+      console.error('Failed to dismiss alert:', e);
+    }
   };
 
   return (
@@ -98,9 +118,9 @@ export default function RealTimePage() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                     <XAxis dataKey="timestamp" stroke="#64748B" fontSize={12} tickFormatter={(t) => new Date(t * 1000).toLocaleTimeString()} />
                     <YAxis reversed stroke="#64748B" fontSize={12} domain={['auto', 'auto']} label={{ value: 'Depth (m)', angle: -90, position: 'insideLeft', style: { fill: '#64748B' } }} />
-                    <Tooltip 
+                    <Tooltip
                       contentStyle={{ backgroundColor: '#fff', border: '1px solid #E2E8F0', borderRadius: '8px' }}
-                      labelFormatter={(t) => new Date(t * 1000).toLocaleTimeString()} 
+                      labelFormatter={(t) => new Date(t * 1000).toLocaleTimeString()}
                     />
                     <Line type="monotone" dataKey="depth_m" stroke="#2563EB" strokeWidth={2} dot={false} isAnimationActive={false} />
                   </LineChart>
@@ -116,7 +136,7 @@ export default function RealTimePage() {
                 {alerts.length === 0 ? (
                   <div className="text-center text-muted mt-10">No active alerts. System nominal.</div>
                 ) : (
-                  alerts.map(alert => <AlertCard key={alert.alert_id} alert={alert} />)
+                  alerts.map(alert => <AlertCard key={alert.alert_id} alert={alert} onDismiss={handleDismiss} />)
                 )}
               </CardBody>
             </Card>

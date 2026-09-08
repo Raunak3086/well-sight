@@ -14,7 +14,7 @@ import { AIInsightCard } from '@/components/domain/AIInsightCard';
 import { ChartContainer } from '@/components/charts/ChartContainer';
 import { RiskDonutChart } from '@/components/charts/RiskDonutChart';
 import { OffsetBarChart } from '@/components/charts/OffsetBarChart';
-import { assessLocation, getActiveAlerts, getAlertHistory } from '@/lib/api';
+import { assessLocation, getActiveAlerts, getAlertHistory, dismissAlert } from '@/lib/api';
 import { LocationAssessment, Alert } from '@/lib/types';
 
 export default function DashboardPage() {
@@ -104,6 +104,15 @@ export default function DashboardPage() {
     { name: 'Avg NPT', value: Math.round(offset_stats.avg_offset_npt) },
   ];
 
+  const handleDismiss = async (alertId: string) => {
+    try {
+      await dismissAlert(alertId);
+      setActiveAlerts(prev => prev.filter(a => a.alert_id !== alertId));
+    } catch (e) {
+      console.error('Failed to dismiss alert:', e);
+    }
+  };
+
   return (
     <ContentLayout>
       <PageHeader title="Dashboard" description="Real-time overview of drilling operations" />
@@ -154,7 +163,7 @@ export default function DashboardPage() {
               {activeAlerts.length > 0 ? (
                 <div className="space-y-4">
                   {activeAlerts.slice(0, 5).map(alert => (
-                    <AlertCard key={alert.alert_id} alert={alert} />
+                    <AlertCard key={alert.alert_id} alert={alert} onDismiss={handleDismiss} />
                   ))}
                 </div>
               ) : (

@@ -1,3 +1,0 @@
-# This file was converted to UTF-8 and the corrupted syntax was removed.
-# The original script appeared to be a one-off update script.
-pass

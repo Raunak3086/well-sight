@@ -204,3 +204,17 @@ export async function getWellById(wellId: string) {
   return request<any>(`/wells/${encodeURIComponent(wellId)}`);
 }
 
+// ── Ingestion History ──
+export async function getIngestionHistory(limit = 20): Promise<{
+  history: Array<{
+    doc_id: string;
+    filename?: string;
+    status: string;
+    stage?: string;
+    error?: string;
+    created_at?: string;
+    updated_at?: string;
+  }>;
+}> {
+  return request(`/ingestion/history?limit=${limit}`);
+}

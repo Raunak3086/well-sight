@@ -65,3 +65,12 @@ class JobStore:
         with self._connection() as db:
             row = db.execute("SELECT status_json FROM pipeline_jobs WHERE doc_id = ?", (doc_id,)).fetchone()
         return json.loads(row[0]) if row else None
+
+    def list_recent(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Returns the most recent pipeline job records ordered by updated_at descending."""
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT status_json FROM pipeline_jobs ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]

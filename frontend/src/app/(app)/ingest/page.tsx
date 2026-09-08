@@ -1,30 +1,55 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { ingestDocument, getPipelineStatus } from '@/lib/api';
+import { ingestDocument, getPipelineStatus, getIngestionHistory } from '@/lib/api';
 import type { PipelineStatus } from '@/lib/types';
 import { UploadCloud, File, CheckCircle2, Loader2, AlertCircle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+interface HistoryEntry {
+  doc_id: string;
+  filename?: string;
+  status: string;
+  stage?: string;
+  error?: string;
+  updated_at?: string;
+}
+
 export default function IngestPage() {
-  const [status, setStatus] = useState<PipelineStatus | null>(null);
+  const [pipelineStatus, setPipelineStatus] = useState<PipelineStatus | null>(null);
   const [docId, setDocId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const res = await getIngestionHistory(10);
+      setHistory(res.history || []);
+    } catch {
+      // Silently fail — history sidebar is non-critical
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
 
   useEffect(() => {
     if (!docId) return;
-
     const checkStatus = async () => {
       try {
         const res = await getPipelineStatus(docId);
-        setStatus(res);
+        setPipelineStatus(res);
+        if (res.status === 'done' || res.status === 'error') {
+          fetchHistory();
+        }
       } catch (e: any) {
-        setStatus({
+        setPipelineStatus({
           status: 'error',
           stage: 'Queued',
           error: e.message || 'Could not retrieve the document processing status.',
@@ -34,27 +59,25 @@ export default function IngestPage() {
     checkStatus();
     const int = setInterval(checkStatus, 5000);
     return () => clearInterval(int);
-  }, [docId]);
+  }, [docId, fetchHistory]);
 
   const handleUploadClick = () => {
-    if (!uploading) {
-      fileInputRef.current?.click();
-    }
+    if (!uploading) fileInputRef.current?.click();
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-
     setUploading(true);
-    setStatus(null); // Clear previous status on new upload
+    setPipelineStatus(null);
     setDocId(null);
     try {
       const result = await ingestDocument(file);
       setDocId(result.doc_id);
-      setStatus({ status: 'pending', stage: 'Queued', progress: 0 });
+      setPipelineStatus({ status: 'pending', stage: 'Queued', progress: 0 });
+      fetchHistory();
     } catch (e: any) {
-      setStatus({ status: 'error', stage: 'Queued', error: e.message || 'Upload failed' });
+      setPipelineStatus({ status: 'error', stage: 'Queued', error: e.message || 'Upload failed' });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -81,6 +104,15 @@ export default function IngestPage() {
     return 'pending';
   };
 
+  const formatDate = (dateStr?: string) => {
+    if (!dateStr) return '';
+    try {
+      return new Date(dateStr).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    } catch {
+      return dateStr;
+    }
+  };
+
   return (
     <ContentLayout>
       <PageHeader title="Document Ingestion" description="Upload drilling reports, daily logs, and post-well reviews for AI processing" />
@@ -89,7 +121,7 @@ export default function IngestPage() {
         <div className="lg:col-span-2 flex flex-col gap-6">
           <Card>
             <CardBody className="p-8">
-              <div 
+              <div
                 onClick={handleUploadClick}
                 className={cn(
                   "border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-12 cursor-pointer transition-colors",
@@ -119,14 +151,14 @@ export default function IngestPage() {
             </CardBody>
           </Card>
 
-          {status && (
+          {pipelineStatus && (
             <Card>
               <CardHeader title="Processing Pipeline" />
               <CardBody className="p-6">
                 <div className="relative flex justify-between items-center mb-8">
                   <div className="absolute left-0 right-0 top-1/2 h-0.5 bg-slate-100 -z-10" />
                   {stages.map((stage) => {
-                    const state = getStageState(stage.id, status.status, status.stage || 'Queued');
+                    const state = getStageState(stage.id, pipelineStatus.status, pipelineStatus.stage || 'Queued');
                     return (
                       <div key={stage.id} className="flex flex-col items-center gap-2 bg-white px-2">
                         <div className={cn(
@@ -135,9 +167,9 @@ export default function IngestPage() {
                           state === 'active' ? "bg-primary animate-pulse" :
                           state === 'error' ? "bg-red-500" : "bg-slate-200 text-slate-400"
                         )}>
-                          {state === 'done' ? <CheckCircle2 className="w-5 h-5" /> : 
-                           state === 'error' ? <AlertCircle className="w-5 h-5" /> : 
-                           state === 'active' ? <Loader2 className="w-4 h-4 animate-spin" /> : 
+                          {state === 'done' ? <CheckCircle2 className="w-5 h-5" /> :
+                           state === 'error' ? <AlertCircle className="w-5 h-5" /> :
+                           state === 'active' ? <Loader2 className="w-4 h-4 animate-spin" /> :
                            <Clock className="w-4 h-4" />}
                         </div>
                         <span className={cn("text-xs font-medium", state === 'pending' ? "text-muted" : "text-heading")}>
@@ -147,14 +179,17 @@ export default function IngestPage() {
                     );
                   })}
                 </div>
-                {!['done', 'error'].includes(status.status) && (
+                {!['done', 'error'].includes(pipelineStatus.status) && (
                   <div className="w-full bg-slate-100 rounded-full h-2">
-                    <div className="bg-primary h-2 rounded-full transition-all duration-500" style={{ width: `${Math.min((status.progress || 0) * 100, 100)}%` }} />
+                    <div
+                      className="bg-primary h-2 rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min((pipelineStatus.progress || 0) * 100, 100)}%` }}
+                    />
                   </div>
                 )}
-                {status.error && (
+                {pipelineStatus.error && (
                   <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4" /> {status.error}
+                    <AlertCircle className="w-4 h-4" /> {pipelineStatus.error}
                   </div>
                 )}
               </CardBody>
@@ -167,27 +202,35 @@ export default function IngestPage() {
             <CardHeader title="Recent Uploads" />
             <CardBody className="p-0">
               <div className="divide-y divide-default-border">
-                {[
-                  { name: 'WL-442_End_of_Well.pdf', date: '2 hours ago', status: 'success' },
-                  { name: 'Daily_Drilling_Rep_14.docx', date: 'Yesterday', status: 'success' },
-                  { name: 'Geohazard_Survey_B.pdf', date: 'Sep 10, 2026', status: 'success' },
-                  { name: 'Corrupted_Log.txt', date: 'Sep 09, 2026', status: 'failed' },
-                ].map((item, i) => (
-                  <div key={i} className="p-4 flex items-center gap-3">
-                    <div className="mt-0.5 p-2 bg-slate-100 text-muted rounded-lg shrink-0">
-                      <File className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-semibold text-heading truncate">{item.name}</h4>
-                      <div className="text-xs text-muted mt-1">{item.date}</div>
-                    </div>
-                    {item.status === 'success' ? (
-                      <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-                    )}
+                {history.length === 0 ? (
+                  <div className="p-6 text-center text-sm text-muted">
+                    No uploads yet. Upload a document to get started.
                   </div>
-                ))}
+                ) : (
+                  history.map((item) => (
+                    <div key={item.doc_id} className="p-4 flex items-center gap-3">
+                      <div className="mt-0.5 p-2 bg-slate-100 text-muted rounded-lg shrink-0">
+                        <File className="w-5 h-5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="text-sm font-semibold text-heading truncate">
+                          {item.filename || item.doc_id}
+                        </h4>
+                        <div className="text-xs text-muted mt-1">
+                          {item.stage || item.status}
+                          {item.updated_at ? ` · ${formatDate(item.updated_at)}` : ''}
+                        </div>
+                      </div>
+                      {item.status === 'done' ? (
+                        <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
+                      ) : item.status === 'error' ? (
+                        <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                      ) : (
+                        <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             </CardBody>
           </Card>
