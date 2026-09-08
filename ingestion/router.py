@@ -49,7 +49,7 @@ def process_document(file_path, output_dir="data/structured"):
     parse_time = time.perf_counter() - t0
     num_pages = len(pages_data) if pages_data else 0
     total_chars = sum(len(p.get('raw_text', '')) for p in pages_data) if pages_data else 0
-    print(f"  ⏱  Parsing ({extractor_used}): {parse_time:.2f}s | {num_pages} pages | {total_chars:,} chars extracted")
+    print(f"  [Timer] Parsing ({extractor_used}): {parse_time:.2f}s | {num_pages} pages | {total_chars:,} chars extracted")
 
     if not pages_data:
         raise RuntimeError(f"No extractable content found in {path.name}")

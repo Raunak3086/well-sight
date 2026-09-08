@@ -6,6 +6,8 @@ import type {
   EventTypeCount, Alert, DrillingDataPoint,
 } from './types';
 
+import { getToken, removeToken } from './auth';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 class ApiError extends Error {
@@ -18,12 +20,9 @@ class ApiError extends Error {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('nwis_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
@@ -31,6 +30,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     headers: { ...headers, ...options?.headers },
   });
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      removeToken();
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+    }
     const body = await res.json().catch(() => ({}));
     throw new ApiError(body.detail || res.statusText, res.status);
   }
@@ -63,13 +68,11 @@ export async function chatQuery(params: {
 export async function ingestDocument(file: File): Promise<{ message: string; doc_id: string }> {
   const formData = new FormData();
   formData.append('file', file);
-  
+
   const headers: Record<string, string> = {};
-  if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('nwis_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
   }
 
   const res = await fetch(`${API_BASE}/ingest`, { 
@@ -78,6 +81,10 @@ export async function ingestDocument(file: File): Promise<{ message: string; doc
     headers
   });
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      removeToken();
+      if (window.location.pathname !== '/login') window.location.href = '/login';
+    }
     const body = await res.json().catch(() => ({}));
     const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
     throw new ApiError(detail || res.statusText, res.status);
@@ -161,7 +168,11 @@ export function createRealtimeWebSocket(
   onError?: (err: Event) => void,
   onClose?: () => void,
 ): WebSocket {
-  const wsUrl = API_BASE.replace('http', 'ws') + '/ws/realtime';
+  let wsUrl = API_BASE.replace('http', 'ws') + '/ws/realtime';
+  const token = getToken();
+  if (token) {
+    wsUrl += `?token=${encodeURIComponent(token)}`;
+  }
   const ws = new WebSocket(wsUrl);
   ws.onmessage = (event) => {
     try {
@@ -178,12 +189,21 @@ export function createRealtimeWebSocket(
 export async function generateReport(params: {
   lat: number; lon: number; radius_km: number; total_depth: number;
 }): Promise<void> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
   const res = await fetch(`${API_BASE}/reports/generate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(params),
   });
   if (!res.ok) {
+    if (res.status === 401 && typeof window !== 'undefined') {
+      removeToken();
+      if (window.location.pathname !== '/login') window.location.href = '/login';
+    }
     const body = await res.json().catch(() => ({}));
     const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
     throw new ApiError(detail || res.statusText, res.status);
@@ -217,4 +237,34 @@ export async function getIngestionHistory(limit = 20): Promise<{
   }>;
 }> {
   return request(`/ingestion/history?limit=${limit}`);
+}
+
+// ── User Management (Stage 5) ──
+export interface UserRecord {
+  id: number;
+  username: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function listUsers(): Promise<UserRecord[]> {
+  return request<UserRecord[]>('/users');
+}
+
+export async function createUser(data: { username: string; password: string; role: string }): Promise<UserRecord> {
+  return request<UserRecord>('/users', { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function updateUser(userId: number, data: { role?: string; is_active?: boolean }): Promise<UserRecord> {
+  return request<UserRecord>(`/users/${userId}`, { method: 'PATCH', body: JSON.stringify(data) });
+}
+
+export async function changeUserPassword(userId: number, data: { current_password?: string; new_password: string }): Promise<{ status: string; user_id: number }> {
+  return request<{ status: string; user_id: number }>(`/users/${userId}/password`, { method: 'POST', body: JSON.stringify(data) });
+}
+
+export async function deleteUser(userId: number): Promise<{ status: string; user_id: number }> {
+  return request<{ status: string; user_id: number }>(`/users/${userId}`, { method: 'DELETE' });
 }

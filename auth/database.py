@@ -58,10 +58,13 @@ def get_connection() -> sqlite3.Connection:
     if not hasattr(_local, "connection") or _local.connection is None:
         path = _get_db_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        _local.connection = sqlite3.connect(path)
+        _local.connection = sqlite3.connect(
+            path, timeout=30.0, check_same_thread=False, isolation_level=None
+        )
         _local.connection.row_factory = sqlite3.Row
-        _local.connection.execute("PRAGMA journal_mode=WAL")
-        _local.connection.execute("PRAGMA foreign_keys=ON")
+        _local.connection.execute("PRAGMA busy_timeout = 30000")
+        _local.connection.execute("PRAGMA journal_mode = WAL")
+        _local.connection.execute("PRAGMA foreign_keys = ON")
     return _local.connection
 
 
@@ -156,3 +159,68 @@ def authenticate_user(username: str, password: str) -> Optional[dict]:
     if not verify_password(password, user["password_hash"]):
         return None
     return user
+
+
+def list_users() -> list[dict]:
+    """Return all users ordered by ID."""
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM users ORDER BY id ASC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_user(
+    user_id: int,
+    role: Optional[str] = None,
+    is_active: Optional[bool] = None,
+) -> Optional[dict]:
+    """Update role or active status for a user."""
+    user = get_user_by_id(user_id)
+    if not user:
+        return None
+
+    conn = get_connection()
+    now = datetime.now(timezone.utc).isoformat()
+    new_role = role if role is not None else user["role"]
+    new_active = int(is_active) if is_active is not None else user["is_active"]
+
+    conn.execute(
+        "UPDATE users SET role = ?, is_active = ?, updated_at = ? WHERE id = ?",
+        (new_role, new_active, now, user_id),
+    )
+    conn.commit()
+    return get_user_by_id(user_id)
+
+
+def update_password(user_id: int, new_password: str) -> bool:
+    """Update a user's password with a new bcrypt hash."""
+    user = get_user_by_id(user_id)
+    if not user:
+        return False
+    pw_hash = hash_password(new_password)
+    now = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    conn.execute(
+        "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+        (pw_hash, now, user_id),
+    )
+    conn.commit()
+    return True
+
+
+def delete_user(user_id: int) -> bool:
+    """Delete a user by ID."""
+    user = get_user_by_id(user_id)
+    if not user:
+        return False
+    conn = get_connection()
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    return True
+
+
+def sanitize_user(user: dict) -> dict:
+    """Return a shallow copy of user dict with password_hash removed."""
+    u = dict(user)
+    u.pop("password_hash", None)
+    return u
+

@@ -5,9 +5,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, MapPin, Activity, Database, 
-  MessageSquare, FileText, Upload, ChevronLeft, ChevronRight, Crosshair
+  MessageSquare, FileText, Upload, ChevronLeft, ChevronRight, Crosshair, Users
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isAdmin } from '@/lib/auth';
 
 interface NavItem {
   name: string;
@@ -28,13 +29,19 @@ const TOOLS: NavItem[] = [
   { name: 'Ingest Docs', href: '/ingest', icon: Upload },
 ];
 
+const ADMIN_ITEMS: NavItem[] = [
+  { name: 'Users & Access', href: '/users', icon: Users },
+];
+
 export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [userIsAdmin, setUserIsAdmin] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+    setUserIsAdmin(isAdmin());
     const stored = localStorage.getItem('nwis_sidebar_collapsed');
     if (stored) setCollapsed(stored === 'true');
   }, []);
@@ -113,6 +120,21 @@ export function Sidebar() {
             ))}
           </nav>
         </div>
+
+        {userIsAdmin && (
+          <div>
+            {!collapsed && (
+              <div className="px-4 mb-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Administration
+              </div>
+            )}
+            <nav className="flex flex-col gap-1 pr-4">
+              {ADMIN_ITEMS.map((item) => (
+                <NavLink key={item.name} item={item} />
+              ))}
+            </nav>
+          </div>
+        )}
       </div>
 
       {/* Toggle Button */}

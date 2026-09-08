@@ -1,10 +1,11 @@
-from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from fastapi import FastAPI, File, UploadFile, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 import asyncio
 import json as json_module
 import os
 import shutil
+import time
 from pathlib import Path
 from uuid import uuid4
 from typing import List, Optional
@@ -23,8 +24,16 @@ from ml.build_features import build_feature_table
 from ml.ensemble import predict_ensemble
 from reports.pdf_generator import generate_assessment_report
 from auth.jwt_auth import create_token, verify_token, get_current_user, require_role
-from auth.database import authenticate_user, init_db
+from auth.database import (
+    authenticate_user, init_db, list_users, get_user_by_id,
+    get_user_by_username, create_user, update_user, update_password,
+    delete_user, sanitize_user, verify_password,
+)
+from auth.models import UserCreate, UserUpdate, PasswordChangeRequest, UserResponse
 from auth.seed import seed_demo_users
+from auth.audit import init_audit_db, log_audit_event, get_audit_logs
+from api.rate_limiter import RateLimiter
+from api.metrics import record_request, get_metrics_summary
 from utils.llm_client import client, MODEL
 from realtime.simulator import DrillingSimulator
 from realtime.alert_engine import AlertEngine
@@ -38,13 +47,55 @@ ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".csv"}
 
 app = FastAPI(title="NWIS API")
 
+# ── CORS Hardening (Stage 11) ────────────────────────────────────────────────
+def _get_cors_origins() -> list[str]:
+    raw = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+    if raw.strip():
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Tighten in production
+    allow_origins=_get_cors_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Correlation-ID"],
 )
+
+# ── Security Headers & Observability Middleware (Stages 10 & 12) ─────────────
+@app.middleware("http")
+async def security_and_observability_middleware(request: Request, call_next):
+    start_time = time.time()
+    correlation_id = request.headers.get("x-correlation-id") or uuid4().hex
+    request.state.correlation_id = correlation_id
+
+    response = await call_next(request)
+    duration = time.time() - start_time
+
+    # Record metrics
+    record_request(response.status_code, duration)
+
+    # Attach security headers
+    response.headers["X-Correlation-ID"] = correlation_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if os.environ.get("ENFORCE_HSTS", "false").lower() in ("true", "1", "yes"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
+    return response
+
+# Rate limiters (Stage 7)
+limiter_login = RateLimiter("RATE_LIMIT_LOGIN", default_limit="10/minute")
+limiter_expensive = RateLimiter("RATE_LIMIT_EXPENSIVE", default_limit="30/minute")
+limiter_ingest = RateLimiter("RATE_LIMIT_INGEST", default_limit="15/minute")
+limiter_admin = RateLimiter("RATE_LIMIT_ADMIN", default_limit="30/minute")
 
 pipeline_status: dict[str, dict] = {}
 job_store = JobStore(os.environ.get("PIPELINE_STATUS_DB", os.path.join(BASE_DIR, "data", "pipeline_status.sqlite3")))
@@ -52,9 +103,10 @@ job_store = JobStore(os.environ.get("PIPELINE_STATUS_DB", os.path.join(BASE_DIR,
 
 @app.on_event("startup")
 def _init_auth():
-    """Initialize authentication database and seed demo users on first run."""
+    """Initialize authentication database, seed demo users, and init audit log."""
     init_db()
     seed_demo_users()
+    init_audit_db()
 
 
 def set_pipeline_status(doc_id: str, status: dict) -> None:
@@ -196,19 +248,59 @@ def health_check():
 
 @app.get("/ready")
 def readiness_check():
-    """Report optional dependencies without making startup depend on them."""
+    """Readiness probe checking user store, vector index, and Neo4j status.
+    Returns 200 if ready/degraded, 503 if critical authentication user store is unavailable.
+    """
+    user_store_ready = False
+    try:
+        from auth.database import get_connection
+        conn = get_connection()
+        conn.execute("SELECT 1 FROM users LIMIT 1")
+        user_store_ready = True
+    except Exception:
+        user_store_ready = False
+
+    if not user_store_ready:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "unready",
+                "reason": "User store database unavailable",
+                "checks": {
+                    "user_store": "unavailable",
+                    "vector_index": "unknown",
+                    "neo4j": "unknown",
+                },
+            },
+        )
+
     index_ready = bool(search_index.metadata) and search_index.index.ntotal > 0
+
+    neo4j_status = "deferred_until_query"
+    neo4j_uri = os.environ.get("NEO4J_URI")
+    if neo4j_uri:
+        try:
+            from graph.loader import get_driver
+            driver = get_driver()
+            with driver.session() as s:
+                s.run("RETURN 1").consume()
+            driver.close()
+            neo4j_status = "connected"
+        except Exception as exc:
+            neo4j_status = f"unreachable ({str(exc)[:60]})"
+
     return {
         "status": "ready" if index_ready else "degraded",
         "checks": {
+            "user_store": "ready",
             "vector_index": "ready" if index_ready else "not_loaded",
-            "neo4j": "deferred_until_query",
+            "neo4j": neo4j_status,
             "llm": "deferred_until_extraction_or_chat",
         },
     }
 
 @app.get("/pipeline_status/{doc_id}")
-def get_pipeline_status(doc_id: str):
+def get_pipeline_status(doc_id: str, _user: dict = Depends(get_current_user)):
     status = pipeline_status.get(doc_id) or job_store.get(doc_id)
     if status is None:
         raise HTTPException(status_code=404, detail="Status not found for given document")
@@ -218,10 +310,15 @@ def get_pipeline_status(doc_id: str):
 @app.post("/ingest")
 async def ingest_document(background_tasks: BackgroundTasks,
                           file: UploadFile = File(...),
-                          _user: dict = Depends(get_current_user)):
-    original_name = Path(file.filename or "").name
+                          _rate_limit: None = Depends(limiter_ingest),
+                          _user: dict = Depends(require_role("admin", "engineer"))):
+    raw_name = Path(file.filename or "").name
+    original_name = re.sub(r"[^\w\-. ]", "_", raw_name).strip()
+    if not original_name:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
     extension = Path(original_name).suffix.lower()
-    if not original_name or extension not in ALLOWED_UPLOAD_EXTENSIONS:
+    if extension not in ALLOWED_UPLOAD_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Only PDF and CSV files are supported")
 
     uploads_dir = os.path.join(BASE_DIR, "data", "raw_uploads")
@@ -246,7 +343,16 @@ async def ingest_document(background_tasks: BackgroundTasks,
         raise HTTPException(status_code=500, detail=f"Could not save upload: {exc}")
 
     set_pipeline_status(doc_id, {"status": "pending", "stage": "Queued", "filename": original_name, "progress": 0.0})
-    
+    log_audit_event(
+        action="document_ingest",
+        resource="document",
+        user=_user,
+        resource_id=doc_id,
+        method="POST",
+        endpoint="/ingest",
+        status="success",
+        details={"filename": original_name, "bytes": bytes_written},
+    )
     background_tasks.add_task(pipeline_task, file_path, doc_id)
     return {
         "message": f"Document {original_name} received and pipeline started in background.",
@@ -255,14 +361,14 @@ async def ingest_document(background_tasks: BackgroundTasks,
 
 
 @app.get("/ingestion/history")
-def get_ingestion_history(limit: int = 20):
+def get_ingestion_history(limit: int = 20, _user: dict = Depends(get_current_user)):
     """Returns the most recent pipeline job records for display in the UI."""
     jobs = job_store.list_recent(limit)
     return {"history": jobs}
 
 
 @app.get("/wells/nearby")
-def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
+def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0, _user: dict = Depends(get_current_user)):
     try:
         validate_location(lat, lon, radius_km)
     except ValueError as exc:
@@ -272,7 +378,7 @@ def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
 
 
 @app.get("/wells/{well_id}")
-def get_well_by_id(well_id: str):
+def get_well_by_id(well_id: str, _user: dict = Depends(get_current_user)):
     """Retrieve a single well and its related data by well_id."""
     from graph.loader import get_driver
     driver = get_driver()
@@ -335,7 +441,11 @@ def get_well_by_id(well_id: str):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @app.post("/assess_location")
-def assess_location(req: LocationQuery):
+def assess_location(
+    req: LocationQuery,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
     """
     Unified location assessment endpoint (enhanced).
 
@@ -592,7 +702,11 @@ def _compute_risk_factors(stats, req):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @app.post("/chat")
-def chat_rag(req: RAGQuery):
+def chat_rag(
+    req: RAGQuery,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
     # Sanitize input
     query_clean = req.query.strip()
     if len(query_clean) > 500:
@@ -710,7 +824,7 @@ def chat_rag(req: RAGQuery):
 # ── Existing endpoints (backward compatible) ────────────────────────────────
 
 @app.post("/predict_risk")
-def predict_risk_endpoint(req: RiskQuery):
+def predict_risk_endpoint(req: RiskQuery, _user: dict = Depends(get_current_user)):
     features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     result = predict_risk(features)
     if "error" in result:
@@ -719,7 +833,7 @@ def predict_risk_endpoint(req: RiskQuery):
 
 
 @app.get("/model/feature_importances")
-def get_feature_importances():
+def get_feature_importances(_user: dict = Depends(get_current_user)):
     fi_path = os.path.join(BASE_DIR, "data", "models", "feature_importances.csv")
     if not os.path.exists(fi_path):
         raise HTTPException(
@@ -752,7 +866,7 @@ class SimulatorConfig(BaseModel):
 
 
 @app.post("/realtime/start")
-def start_simulator(config: SimulatorConfig, _user: dict = Depends(get_current_user)):
+def start_simulator(config: SimulatorConfig, _user: dict = Depends(require_role("admin", "engineer"))):
     """Starts the drilling simulator with the given configuration.
     If lat/lon provided, loads offset baselines for proactive alerts."""
     global _simulator, _alert_engine
@@ -764,6 +878,8 @@ def start_simulator(config: SimulatorConfig, _user: dict = Depends(get_current_u
         base_rop=config.base_rop,
         interval_sec=config.interval_sec,
     )
+    _simulator.start()
+
 
     # Load offset baselines for alert engine if location provided
     if config.lat is not None and config.lon is not None:
@@ -803,24 +919,42 @@ def start_simulator(config: SimulatorConfig, _user: dict = Depends(get_current_u
             print(f"Warning: Could not load offset baselines: {e}")
             _alert_engine = AlertEngine()
 
+    log_audit_event(
+        action="simulator_started",
+        resource="simulator",
+        user=_user,
+        method="POST",
+        endpoint="/realtime/start",
+        status="success",
+        details={"well_id": config.well_id, "target_depth": config.target_depth},
+    )
     return {"status": "started", "well_id": config.well_id,
             "target_depth": config.target_depth}
 
 
 @app.post("/realtime/stop")
-def stop_simulator(_user: dict = Depends(get_current_user)):
+def stop_simulator(_user: dict = Depends(require_role("admin", "engineer"))):
     """Stops the running simulator."""
     global _simulator
     if _simulator:
         _simulator.stop()
+        _simulator = None
+        log_audit_event(
+            action="simulator_stopped",
+            resource="simulator",
+            user=_user,
+            method="POST",
+            endpoint="/realtime/stop",
+            status="success",
+        )
         return {"status": "stopped"}
     return {"status": "not_running"}
 
 
 @app.get("/realtime/snapshot")
-def get_snapshot():
+def get_snapshot(_user: dict = Depends(get_current_user)):
     """Returns a single current data point from the simulator."""
-    if not _simulator:
+    if not _simulator or not getattr(_simulator, "running", False):
         raise HTTPException(status_code=400, detail="Simulator not started.")
     point = _simulator.get_snapshot()
     alerts = _alert_engine.evaluate(point)
@@ -831,11 +965,32 @@ def get_snapshot():
 
 
 @app.websocket("/ws/realtime")
-async def websocket_realtime(websocket: WebSocket):
+async def websocket_realtime(websocket: WebSocket, token: Optional[str] = Query(None)):
     """WebSocket endpoint for streaming real-time drilling data with alerts.
     Clients receive JSON messages at the simulator's configured interval."""
+    raw_token = token
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            raw_token = auth_header[7:].strip()
+        elif auth_header:
+            raw_token = auth_header.strip()
+
+    if not raw_token:
+        await websocket.close(code=1008, reason="Missing authentication token")
+        return
+
+    try:
+        verify_token(raw_token)
+    except HTTPException:
+        await websocket.close(code=1008, reason="Invalid or expired token")
+        return
+    except Exception:
+        await websocket.close(code=1008, reason="Authentication failed")
+        return
+
     await websocket.accept()
-    if not _simulator:
+    if not _simulator or not getattr(_simulator, "running", False):
         await websocket.send_json({"error": "Simulator not started. POST /realtime/start first."})
         await websocket.close()
         return
@@ -857,10 +1012,10 @@ async def websocket_realtime(websocket: WebSocket):
 
 
 @app.get("/sse/realtime")
-async def sse_realtime():
+async def sse_realtime(_user: dict = Depends(get_current_user)):
     """Server-Sent Events endpoint for real-time drilling data.
     Alternative to WebSocket for clients that don't support WS."""
-    if not _simulator:
+    if not _simulator or not getattr(_simulator, "running", False):
         raise HTTPException(status_code=400, detail="Simulator not started.")
 
     async def event_generator():
@@ -876,21 +1031,30 @@ async def sse_realtime():
 
 
 @app.get("/alerts/active")
-def get_active_alerts():
+def get_active_alerts(_user: dict = Depends(get_current_user)):
     """Returns all currently active alerts."""
     return _alert_engine.get_active_alerts()
 
 
 @app.get("/alerts/history")
-def get_alert_history(limit: int = 50):
+def get_alert_history(limit: int = 50, _user: dict = Depends(get_current_user)):
     """Returns recent alert history."""
     return _alert_engine.get_alert_history(limit)
 
 
 @app.post("/alerts/{alert_id}/dismiss")
-def dismiss_alert(alert_id: str):
+def dismiss_alert(alert_id: str, _user: dict = Depends(require_role("admin", "engineer"))):
     """Dismisses a specific alert."""
     if _alert_engine.dismiss_alert(alert_id):
+        log_audit_event(
+            action="alert_dismissed",
+            resource="alert",
+            user=_user,
+            resource_id=alert_id,
+            method="POST",
+            endpoint=f"/alerts/{alert_id}/dismiss",
+            status="success",
+        )
         return {"status": "dismissed", "alert_id": alert_id}
     raise HTTPException(status_code=404, detail="Alert not found")
 
@@ -902,7 +1066,7 @@ def dismiss_alert(alert_id: str):
 # ─────────────────────────────────────────────────────────────────────────────
 
 @app.get("/wells/correlation")
-def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0):
+def get_well_correlation(lat: float, lon: float, radius_km: float = 10.0, _user: dict = Depends(get_current_user)):
     """Returns depth-aligned formation and event data for nearby wells,
     enabling side-by-side wellbore comparison.
 
@@ -992,6 +1156,7 @@ def browse_knowledge(
     formation: Optional[str] = None,
     well_id: Optional[str] = None,
     limit: int = 50,
+    _user: dict = Depends(get_current_user),
 ):
     """Browse the knowledge repository with filters.
     Returns structured event records with lessons learned."""
@@ -1046,7 +1211,7 @@ def browse_knowledge(
 
 
 @app.get("/knowledge/event_types")
-def get_event_types():
+def get_event_types(_user: dict = Depends(get_current_user)):
     """Returns all distinct event types in the knowledge base."""
     from graph.loader import get_driver
     driver = get_driver()
@@ -1071,7 +1236,7 @@ def get_event_types():
 
 
 @app.get("/knowledge/formations")
-def get_formations():
+def get_formations(_user: dict = Depends(get_current_user)):
     """Returns all distinct formations in the knowledge base."""
     from graph.loader import get_driver
     driver = get_driver()
@@ -1103,11 +1268,33 @@ class LoginRequest(BaseModel):
     password: str
 
 @app.post("/auth/login")
-def login(req: LoginRequest):
-    user = authenticate_user(req.username, req.password)
+def login(req: LoginRequest, _rate_limit: None = Depends(limiter_login)):
+    clean_username = req.username.strip() if req.username else ""
+    if not clean_username or not req.password:
+        raise HTTPException(status_code=400, detail="Username and password cannot be empty")
+    user = authenticate_user(clean_username, req.password)
     if not user:
+        log_audit_event(
+            action="login_failure",
+            resource="auth",
+            username=req.username,
+            method="POST",
+            endpoint="/auth/login",
+            status="failure",
+            details={"reason": "Invalid credentials or inactive account"},
+        )
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_token(user["username"], user["role"])
+    log_audit_event(
+        action="login_success",
+        resource="auth",
+        username=user["username"],
+        user_id=user["id"],
+        method="POST",
+        endpoint="/auth/login",
+        status="success",
+        details={"role": user["role"]},
+    )
     return {"access_token": token, "token_type": "bearer"}
 
 @app.get("/auth/me")
@@ -1115,10 +1302,165 @@ def get_me(user: dict = Depends(get_current_user)):
     return user
 
 
+# ── User Management Endpoints (Admin & Self-Service) ─────────────────────────
+
+@app.get("/users", response_model=list[UserResponse])
+def get_all_users(_admin: dict = Depends(require_role("admin"))):
+    """List all registered users. Admin only."""
+    users = list_users()
+    return [sanitize_user(u) for u in users]
+
+
+@app.post("/users", response_model=UserResponse, status_code=201)
+def create_new_user(
+    req: UserCreate,
+    _admin: dict = Depends(require_role("admin")),
+    _rate_limit: None = Depends(limiter_admin),
+):
+    """Create a new user account with assigned role. Admin only."""
+    clean_username = req.username.strip()
+    if not clean_username:
+        raise HTTPException(status_code=400, detail="Username cannot be empty.")
+    if req.role not in ("admin", "engineer", "analyst"):
+        raise HTTPException(status_code=400, detail=f"Invalid role '{req.role}'. Must be admin, engineer, or analyst.")
+    if len(req.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+    user = create_user(clean_username, req.password, role=req.role)
+    if not user:
+        raise HTTPException(status_code=409, detail=f"Username '{clean_username}' already exists.")
+    log_audit_event(
+        action="user_created",
+        resource="user",
+        user=_admin,
+        resource_id=str(user["id"]),
+        method="POST",
+        endpoint="/users",
+        status="success",
+        details={"created_username": clean_username, "assigned_role": req.role},
+    )
+    return sanitize_user(user)
+
+
+@app.get("/users/{user_id}", response_model=UserResponse)
+def get_user_details(user_id: int, current_user: dict = Depends(get_current_user)):
+    """Retrieve user details. Admin can view any user; other users can only view themselves."""
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if current_user.get("role") != "admin" and current_user.get("sub") != user["username"]:
+        raise HTTPException(status_code=403, detail="Cannot access other users' data")
+    return sanitize_user(user)
+
+
+@app.patch("/users/{user_id}", response_model=UserResponse)
+def modify_user(
+    user_id: int,
+    req: UserUpdate,
+    current_user: dict = Depends(require_role("admin")),
+    _rate_limit: None = Depends(limiter_admin),
+):
+    """Update role or active status. Admin only. Prevents privilege escalation and self-lockout."""
+    target_user = get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if req.role and req.role not in ("admin", "engineer", "analyst"):
+        raise HTTPException(status_code=400, detail=f"Invalid role '{req.role}'. Must be admin, engineer, or analyst.")
+
+    # Prevent self-demotion or self-disabling if sole active admin
+    if target_user["username"] == current_user.get("sub") and (
+        (req.role and req.role != "admin") or req.is_active is False
+    ):
+        active_admins = [u for u in list_users() if u["role"] == "admin" and u["is_active"] == 1]
+        if len(active_admins) <= 1:
+            raise HTTPException(status_code=400, detail="Cannot demote or disable the sole active administrator.")
+
+    updated = update_user(user_id, role=req.role, is_active=req.is_active)
+    log_audit_event(
+        action="user_updated",
+        resource="user",
+        user=current_user,
+        resource_id=str(user_id),
+        method="PATCH",
+        endpoint=f"/users/{user_id}",
+        status="success",
+        details={"role": req.role, "is_active": req.is_active},
+    )
+    return sanitize_user(updated)
+
+
+@app.post("/users/{user_id}/password")
+def change_password(
+    user_id: int,
+    req: PasswordChangeRequest,
+    current_user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_admin),
+):
+    """Change or reset password. Users can change their own password (requires current password).
+    Admin can reset any user's password directly."""
+    target_user = get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if len(req.new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+
+    is_admin = current_user.get("role") == "admin"
+    is_self = current_user.get("sub") == target_user["username"]
+
+    if not is_admin and not is_self:
+        raise HTTPException(status_code=403, detail="Cannot change password of another user.")
+
+    if not is_admin:
+        if not req.current_password:
+            raise HTTPException(status_code=400, detail="Current password is required.")
+        if not verify_password(req.current_password, target_user["password_hash"]):
+            raise HTTPException(status_code=400, detail="Current password incorrect.")
+
+    update_password(user_id, req.new_password)
+    log_audit_event(
+        action="password_changed",
+        resource="user",
+        user=current_user,
+        resource_id=str(user_id),
+        method="POST",
+        endpoint=f"/users/{user_id}/password",
+        status="success",
+        details={"target_username": target_user["username"], "is_admin_reset": is_admin and not is_self},
+    )
+    return {"status": "password_updated", "user_id": user_id}
+
+
+@app.delete("/users/{user_id}")
+def remove_user(
+    user_id: int,
+    current_user: dict = Depends(require_role("admin")),
+    _rate_limit: None = Depends(limiter_admin),
+):
+    """Delete a user account. Admin only. Cannot delete own account."""
+    target_user = get_user_by_id(user_id)
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target_user["username"] == current_user.get("sub"):
+        raise HTTPException(status_code=400, detail="Cannot delete your own account.")
+
+    delete_user(user_id)
+    log_audit_event(
+        action="user_deleted",
+        resource="user",
+        user=current_user,
+        resource_id=str(user_id),
+        method="DELETE",
+        endpoint=f"/users/{user_id}",
+        status="success",
+        details={"deleted_username": target_user["username"]},
+    )
+    return {"status": "deleted", "user_id": user_id}
+
+
 # ── Ensemble ML endpoints ───────────────────────────────────────────────────
 
 @app.post("/predict_ensemble")
-def predict_ensemble_endpoint(req: RiskQuery):
+def predict_ensemble_endpoint(req: RiskQuery, _user: dict = Depends(get_current_user)):
     features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
     result = predict_ensemble(features)
     if "error" in result:
@@ -1131,18 +1473,51 @@ from fastapi.responses import FileResponse
 import tempfile
 
 @app.post("/reports/generate")
-def generate_report(req: LocationQuery, _user: dict = Depends(get_current_user)):
+def generate_report(
+    req: LocationQuery,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
     # Run assessment
-    assessment_data = assess_location(req)
-    
+    assessment_data = assess_location(req, _user=_user)
+
     # Generate PDF in a temporary file
     temp_dir = tempfile.mkdtemp()
     output_path = os.path.join(temp_dir, "assessment_report.pdf")
-    
+
     generate_assessment_report(assessment_data, output_path)
-    
+
+    log_audit_event(
+        action="report_generated",
+        resource="report",
+        user=_user,
+        method="POST",
+        endpoint="/reports/generate",
+        status="success",
+        details={"lat": req.lat, "lon": req.lon, "radius_km": req.radius_km},
+    )
+
     return FileResponse(
         path=output_path,
         filename="nwis_assessment_report.pdf",
         media_type="application/pdf"
     )
+
+
+# ── Audit & Observability Endpoints (Admin Only) ─────────────────────────────
+
+@app.get("/audit/logs")
+def query_audit_logs(
+    limit: int = 100,
+    action: Optional[str] = None,
+    username: Optional[str] = None,
+    _admin: dict = Depends(require_role("admin")),
+):
+    """Admin-only query of append-only audit trail."""
+    return get_audit_logs(limit=min(limit, 500), action=action, username=username)
+
+
+@app.get("/metrics")
+def metrics_endpoint(_admin: dict = Depends(require_role("admin"))):
+    """Admin-only observability metrics summary."""
+    return get_metrics_summary()

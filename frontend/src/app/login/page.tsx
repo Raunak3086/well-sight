@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, User, AlertCircle, Loader2 } from 'lucide-react';
+import { setToken } from '@/lib/auth';
 
 /**
  * Login page component for eRTMAC-NWIS platform.
@@ -34,7 +35,7 @@ export default function LoginPage() {
       }
 
       const data = await res.json();
-      localStorage.setItem('nwis_token', data.access_token);
+      setToken(data.access_token);
       router.push('/dashboard');
     } catch (err: unknown) {
       if (err instanceof Error) {

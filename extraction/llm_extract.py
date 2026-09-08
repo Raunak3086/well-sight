@@ -287,7 +287,7 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
                     results_list.append(res)
                 pbar.update(1)
     _extract_elapsed = time.perf_counter() - _extract_t0
-    print(f"  ⏱  LLM Extraction: {_extract_elapsed:.2f}s total | {len(chunks)} chunks | {_extract_elapsed/max(len(chunks),1):.2f}s avg/chunk")
+    print(f"  [Timer]  LLM Extraction: {_extract_elapsed:.2f}s total | {len(chunks)} chunks | {_extract_elapsed/max(len(chunks),1):.2f}s avg/chunk")
             
     structured_data = merge_extractions(results_list)
     

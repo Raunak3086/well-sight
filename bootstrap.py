@@ -160,7 +160,7 @@ def run_bootstrap():
     # ── Summary ─────────────────────────────────────────────────────
     total_time = time.perf_counter() - pipeline_start
     print("\n" + "=" * 60)
-    print("  ⏱  PIPELINE TIMING SUMMARY")
+    print("  [Timer]  PIPELINE TIMING SUMMARY")
     print("=" * 60)
     for stage, elapsed in stage_times.items():
         pct = (elapsed / total_time * 100) if total_time > 0 else 0

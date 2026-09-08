@@ -57,4 +57,4 @@ def compute_offset_edges(threshold_km=10.0):
     finally:
         driver.close()
     elapsed = time.perf_counter() - t0
-    print(f"  ⏱  Offset Edges: {elapsed:.2f}s | {edges_created} relationships (threshold={threshold_km}km)")
+    print(f"  [Timer]  Offset Edges: {elapsed:.2f}s | {edges_created} relationships (threshold={threshold_km}km)")

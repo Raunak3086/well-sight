@@ -113,7 +113,7 @@ def train_risk_model(features_path=None, model_dir=None):
         )
         clf.fit(X_train, y_train)
         _clf_elapsed = time.perf_counter() - _train_t0
-        print(f"  ⏱  Classifier training: {_clf_elapsed:.2f}s")
+        print(f"  [Timer]  Classifier training: {_clf_elapsed:.2f}s")
 
         print("\nClassifier Performance:")
         if len(np.unique(y_test)) > 1:
@@ -143,7 +143,7 @@ def train_risk_model(features_path=None, model_dir=None):
         )
         reg.fit(X_train_r, y_train_r)
         _reg_elapsed = time.perf_counter() - _reg_t0
-        print(f"  ⏱  Regressor training: {_reg_elapsed:.2f}s")
+        print(f"  [Timer]  Regressor training: {_reg_elapsed:.2f}s")
 
         print("\nRegressor Performance:")
         # FIX #8: use root_mean_squared_error (no deprecated squared=False)
@@ -165,7 +165,7 @@ def train_risk_model(features_path=None, model_dir=None):
             f.write('\n'.join(available_features))
 
         _total_elapsed = time.perf_counter() - _train_t0
-        print(f"  ⏱  ML Training Total: {_total_elapsed:.2f}s | {len(available_features)} features | {len(df)} samples")
+        print(f"  [Timer]  ML Training Total: {_total_elapsed:.2f}s | {len(available_features)} features | {len(df)} samples")
         print(f"  Top 5 features: "
               f"{importances.head(5)[['feature','importance']].to_string(index=False)}")
     except Exception as e:

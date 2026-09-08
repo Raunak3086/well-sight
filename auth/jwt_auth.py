@@ -62,7 +62,7 @@ def create_token(username: str, role: str) -> str:
         "exp": datetime.datetime.now(datetime.timezone.utc)
               + datetime.timedelta(hours=TOKEN_EXPIRE_HOURS),
     }
-    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(payload, _get_secret_key(), algorithm=ALGORITHM)
 
 
 def verify_token(token: str) -> dict:
@@ -73,7 +73,7 @@ def verify_token(token: str) -> dict:
         raise RuntimeError("JWT authentication requires the pyjwt package") from exc
 
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, _get_secret_key(), algorithms=[ALGORITHM])
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
@@ -90,6 +90,17 @@ def get_current_user(
     the ``Authorization`` header.  Returns the decoded JWT payload dict."""
     token = credentials.credentials
     payload = verify_token(token)
+    username = payload.get("sub")
+    if username:
+        try:
+            from auth.database import get_user_by_username
+            user_record = get_user_by_username(username)
+            if user_record is not None and not user_record.get("is_active", 1):
+                raise HTTPException(status_code=401, detail="User account is disabled")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
     return payload
 
 

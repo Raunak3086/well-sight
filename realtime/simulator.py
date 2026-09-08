@@ -204,6 +204,15 @@ class DrillingSimulator:
             await asyncio.sleep(self.interval_sec)
         self._running = False
 
+    @property
+    def running(self) -> bool:
+        """Returns True if the simulator is active."""
+        return self._running
+
+    def start(self):
+        """Starts or marks the simulator as running."""
+        self._running = True
+
     def stop(self):
         """Stops the simulator."""
         self._running = False
@@ -211,3 +220,4 @@ class DrillingSimulator:
     def get_snapshot(self) -> dict:
         """Returns a single data point (for polling endpoints)."""
         return asdict(self._generate_point())
+

@@ -149,7 +149,7 @@ def build_feature_table(output_path=None):
         result = session.run(query)
         data = [r.data() for r in result]
     query_elapsed = time.perf_counter() - t0
-    print(f"  ⏱  Neo4j feature query: {query_elapsed:.2f}s | {len(data)} wells")
+    print(f"  [Timer]  Neo4j feature query: {query_elapsed:.2f}s | {len(data)} wells")
 
     driver.close()
 
@@ -205,7 +205,7 @@ def build_feature_table(output_path=None):
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         df.to_csv(output_path, index=False)
         total_elapsed = time.perf_counter() - t0
-        print(f"  ⏱  Feature Engineering: {total_elapsed:.2f}s | {len(df)} rows × {len(df.columns)} columns")
+        print(f"  [Timer]  Feature Engineering: {total_elapsed:.2f}s | {len(df)} rows × {len(df.columns)} columns")
         print(f"Feature columns: {sorted(df.columns.tolist())}")
         return df
     else:

@@ -1,5 +1,4 @@
-"""Pydantic models for the NWIS authentication system."""
-
+from typing import Optional
 from pydantic import BaseModel
 
 
@@ -8,6 +7,18 @@ class UserCreate(BaseModel):
     username: str
     password: str
     role: str = "analyst"
+
+
+class UserUpdate(BaseModel):
+    """Schema for updating a user's role or active status."""
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class PasswordChangeRequest(BaseModel):
+    """Schema for password change request."""
+    current_password: Optional[str] = None
+    new_password: str
 
 
 class UserResponse(BaseModel):

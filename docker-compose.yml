@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   neo4j:
     image: neo4j:5.18-community
@@ -9,12 +7,85 @@ services:
       - "7474:7474" # Neo4j Browser / HTTP
       - "7687:7687" # Bolt protocol
     environment:
-      - NEO4J_AUTH=neo4j/password
+      - NEO4J_AUTH=${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-password123}
       - NEO4J_PLUGINS=["apoc"]
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - nwis-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wellsight-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=${NEO4J_USER:-neo4j}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-password123}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-insecure-prod-override-required}
+      - AUTH_DB_PATH=/app/data/auth.sqlite3
+      - AUDIT_DB_PATH=/app/data/audit.sqlite3
+      - PIPELINE_STATUS_DB=/app/data/pipeline_status.sqlite3
+      - CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+      - RATE_LIMIT_ENABLED=true
+      - RATE_LIMIT_LOGIN=10/minute
+      - RATE_LIMIT_EXPENSIVE=30/minute
+      - RATE_LIMIT_INGEST=15/minute
+      - RATE_LIMIT_ADMIN=30/minute
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    volumes:
+      - app_data:/app/data
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - nwis-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: wellsight-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - nwis-net
 
 volumes:
   neo4j_data:
   neo4j_logs:
+  app_data:
+
+networks:
+  nwis-net:
+    driver: bridge

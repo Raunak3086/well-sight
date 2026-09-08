@@ -202,4 +202,4 @@ def process_directory(directory="data/structured"):
             data = json.load(f)
             load_well_to_graph(data)
     elapsed = time.perf_counter() - t0
-    print(f"  ⏱  Graph Loading: {elapsed:.2f}s | {len(files)} wells loaded")
+    print(f"  [Timer]  Graph Loading: {elapsed:.2f}s | {len(files)} wells loaded")

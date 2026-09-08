@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Search, Bell, User, LogOut, X } from 'lucide-react';
 import { getActiveAlerts } from '@/lib/api';
+import { decodeToken, removeToken } from '@/lib/auth';
 import type { Alert } from '@/lib/types';
 
 export function Topbar() {
@@ -19,13 +20,11 @@ export function Topbar() {
   const alertsRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  // Fetch user info from JWT stored in localStorage
+  // Fetch user info from JWT stored in auth state
   useEffect(() => {
     try {
-      const token = localStorage.getItem('nwis_token');
-      if (token) {
-        // JWT payload is base64-encoded in the middle segment
-        const payload = JSON.parse(atob(token.split('.')[1]));
+      const payload = decodeToken();
+      if (payload) {
         if (payload.sub) setUserName(payload.sub);
         if (payload.role) setUserRole(payload.role);
       }
@@ -65,7 +64,7 @@ export function Topbar() {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('nwis_token');
+    removeToken();
     router.replace('/login');
   };
 

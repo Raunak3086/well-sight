@@ -173,5 +173,5 @@ def build_index_from_structured(directory=None):
     embed_elapsed = time.perf_counter() - t_embed
     index.save()
     total_elapsed = time.perf_counter() - t0
-    print(f"  ⏱  FAISS Indexing: {total_elapsed:.2f}s total | {len(texts)} chunks | Embedding: {embed_elapsed:.2f}s | Save: {total_elapsed - embed_elapsed:.2f}s")
+    print(f"  [Timer]  FAISS Indexing: {total_elapsed:.2f}s total | {len(texts)} chunks | Embedding: {embed_elapsed:.2f}s | Save: {total_elapsed - embed_elapsed:.2f}s")
     return len(texts)
