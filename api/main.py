@@ -22,7 +22,9 @@ from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
 from ml.build_features import build_feature_table
 from ml.ensemble import predict_ensemble
 from reports.pdf_generator import generate_assessment_report
-from auth.jwt_auth import create_token, verify_token, get_current_user, require_role, USERS
+from auth.jwt_auth import create_token, verify_token, get_current_user, require_role
+from auth.database import authenticate_user, init_db
+from auth.seed import seed_demo_users
 from utils.llm_client import client, MODEL
 from realtime.simulator import DrillingSimulator
 from realtime.alert_engine import AlertEngine
@@ -46,6 +48,13 @@ app.add_middleware(
 
 pipeline_status: dict[str, dict] = {}
 job_store = JobStore(os.environ.get("PIPELINE_STATUS_DB", os.path.join(BASE_DIR, "data", "pipeline_status.sqlite3")))
+
+
+@app.on_event("startup")
+def _init_auth():
+    """Initialize authentication database and seed demo users on first run."""
+    init_db()
+    seed_demo_users()
 
 
 def set_pipeline_status(doc_id: str, status: dict) -> None:
@@ -1095,10 +1104,10 @@ class LoginRequest(BaseModel):
 
 @app.post("/auth/login")
 def login(req: LoginRequest):
-    user = USERS.get(req.username)
-    if not user or user["password"] != req.password:
+    user = authenticate_user(req.username, req.password)
+    if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    token = create_token(req.username, user["role"])
+    token = create_token(user["username"], user["role"])
     return {"access_token": token, "token_type": "bearer"}
 
 @app.get("/auth/me")
