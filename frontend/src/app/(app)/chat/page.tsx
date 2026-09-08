@@ -25,8 +25,8 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
   const [explainWithLlm, setExplainWithLlm] = useState(false);
-  const [lat, setLat] = useState('52.3');
-  const [lon, setLon] = useState('4.8');
+  const [lat, setLat] = useState('27.4728');
+  const [lon, setLon] = useState('94.912');
   const [radius, setRadius] = useState('20');
 
   const bottomRef = useRef<HTMLDivElement>(null);

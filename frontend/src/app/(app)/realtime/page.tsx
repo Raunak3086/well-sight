@@ -96,11 +96,11 @@ export default function RealTimePage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={history}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="timestamp" stroke="#64748B" fontSize={12} tickFormatter={(t) => new Date(t).toLocaleTimeString()} />
+                    <XAxis dataKey="timestamp" stroke="#64748B" fontSize={12} tickFormatter={(t) => new Date(t * 1000).toLocaleTimeString()} />
                     <YAxis reversed stroke="#64748B" fontSize={12} domain={['auto', 'auto']} label={{ value: 'Depth (m)', angle: -90, position: 'insideLeft', style: { fill: '#64748B' } }} />
                     <Tooltip 
                       contentStyle={{ backgroundColor: '#fff', border: '1px solid #E2E8F0', borderRadius: '8px' }}
-                      labelFormatter={(t) => new Date(t).toLocaleTimeString()} 
+                      labelFormatter={(t) => new Date(t * 1000).toLocaleTimeString()} 
                     />
                     <Line type="monotone" dataKey="depth_m" stroke="#2563EB" strokeWidth={2} dot={false} isAnimationActive={false} />
                   </LineChart>

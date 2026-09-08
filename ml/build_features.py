@@ -47,27 +47,30 @@ def build_feature_table(output_path=None):
     WITH w, events, formations, num_equipment,
          count(DISTINCT c) AS num_casing_strings
 
-    // Gather offset wells and their events, formations, equipment
+    // ---- Offset well discovery ----
     OPTIONAL MATCH (w)-[r:OFFSET_OF]->(offset_w:Well)
-    OPTIONAL MATCH (offset_w)-[:EXPERIENCED]->(oe:Event)
-    OPTIONAL MATCH (offset_w)-[:PENETRATES]->(of:Formation)
-    OPTIONAL MATCH (offset_w)-[:USED]->(oeq:Equipment)
 
+    // Aggregate offset events BEFORE joining other entity types
+    OPTIONAL MATCH (offset_w)-[:EXPERIENCED]->(oe:Event)
+    WITH w, events, formations, num_equipment, num_casing_strings,
+         offset_w, r, oe
+
+    // Aggregate everything per-well-pair first
     WITH w, events, formations, num_equipment, num_casing_strings,
          count(DISTINCT offset_w) AS num_offset_wells,
 
-         // Event counts by type (now including stuck_pipe and blowout)
-         sum(CASE WHEN oe.type = 'kick' THEN 1 ELSE 0 END) AS num_offset_kicks,
-         sum(CASE WHEN oe.type = 'loss_circulation' THEN 1 ELSE 0 END) AS num_offset_losses,
-         sum(CASE WHEN oe.type = 'stuck_pipe' THEN 1 ELSE 0 END) AS num_offset_stuck_pipe,
-         sum(CASE WHEN oe.type = 'blowout' THEN 1 ELSE 0 END) AS num_offset_blowouts,
+         // Event counts by type
+         count(DISTINCT CASE WHEN oe.type = 'kick' THEN oe END) AS num_offset_kicks,
+         count(DISTINCT CASE WHEN oe.type = 'loss_circulation' THEN oe END) AS num_offset_losses,
+         count(DISTINCT CASE WHEN oe.type = 'stuck_pipe' THEN oe END) AS num_offset_stuck_pipe,
+         count(DISTINCT CASE WHEN oe.type = 'blowout' THEN oe END) AS num_offset_blowouts,
 
-         // NPT aggregates
+         // NPT aggregates - use DISTINCT event IDs
          avg(oe.npt_hours) AS avg_offset_npt,
          sum(CASE WHEN oe.npt_hours IS NOT NULL THEN oe.npt_hours ELSE 0 END) AS total_offset_npt,
 
-         // Total event count across offsets
-         count(oe) AS num_offset_events_total,
+         // Total distinct events
+         count(DISTINCT oe) AS num_offset_events_total,
 
          // Mud weight statistics
          max(oe.mud_weight_ppg) AS max_offset_mud_weight,
@@ -76,19 +79,33 @@ def build_feature_table(output_path=None):
          // Event depth statistics
          max(oe.depth_m) AS max_offset_event_depth,
 
-         // Formation and equipment counts on offset wells
-         count(DISTINCT of) AS total_offset_formations,
-         count(DISTINCT oeq) AS total_offset_equipment,
-
-         // Offset formation lithologies for reactive shale detection
-         collect(DISTINCT of.lithology) AS offset_lithologies,
-
          // Distance information from offset edges
          min(r.distance_km) AS nearest_offset_distance,
          collect(r.distance_km) AS offset_distances,
 
          // Collect offset event types with distances for weighted risk
          collect({type: oe.type, dist: r.distance_km}) AS offset_events_with_dist
+
+    // Now separately count offset formations and equipment (no Cartesian with events)
+    OPTIONAL MATCH (w)-[:OFFSET_OF]->(ow2:Well)-[:PENETRATES]->(of:Formation)
+    WITH w, events, formations, num_equipment, num_casing_strings,
+         num_offset_wells, num_offset_kicks, num_offset_losses,
+         num_offset_stuck_pipe, num_offset_blowouts,
+         avg_offset_npt, total_offset_npt, num_offset_events_total,
+         max_offset_mud_weight, min_offset_mud_weight, max_offset_event_depth,
+         nearest_offset_distance, offset_distances, offset_events_with_dist,
+         count(DISTINCT of) AS total_offset_formations,
+         collect(DISTINCT of.lithology) AS offset_lithologies
+
+    OPTIONAL MATCH (w)-[:OFFSET_OF]->(ow3:Well)-[:USED]->(oeq:Equipment)
+    WITH w, events, formations, num_equipment, num_casing_strings,
+         num_offset_wells, num_offset_kicks, num_offset_losses,
+         num_offset_stuck_pipe, num_offset_blowouts,
+         avg_offset_npt, total_offset_npt, num_offset_events_total,
+         max_offset_mud_weight, min_offset_mud_weight, max_offset_event_depth,
+         nearest_offset_distance, offset_distances, offset_events_with_dist,
+         total_offset_formations, offset_lithologies,
+         count(DISTINCT oeq) AS total_offset_equipment
 
     RETURN w.well_id AS well_id,
            w.total_depth_m AS total_depth,
@@ -129,6 +146,8 @@ def build_feature_table(output_path=None):
     with driver.session() as session:
         result = session.run(query)
         data = [r.data() for r in result]
+
+    driver.close()
 
     df = pd.DataFrame(data)
 

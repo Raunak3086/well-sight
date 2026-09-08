@@ -151,9 +151,9 @@ export default function DashboardPage() {
           <Card className="flex flex-col h-full">
             <CardHeader title="Active Alerts" />
             <CardBody className="flex-1 overflow-y-auto max-h-[400px]">
-              {alertHistory.length > 0 ? (
+              {activeAlerts.length > 0 ? (
                 <div className="space-y-4">
-                  {alertHistory.slice(0, 5).map(alert => (
+                  {activeAlerts.slice(0, 5).map(alert => (
                     <AlertCard key={alert.alert_id} alert={alert} />
                   ))}
                 </div>

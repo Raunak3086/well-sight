@@ -198,3 +198,9 @@ export async function generateReport(params: {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+// ── Well Details ──
+export async function getWellById(wellId: string) {
+  return request<any>(`/wells/${encodeURIComponent(wellId)}`);
+}
+

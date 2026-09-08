@@ -11,8 +11,8 @@ import { generateReport } from '@/lib/api';
 import { FileDown, FileText, CheckCircle2, Loader2, Calendar } from 'lucide-react';
 
 export default function ReportsPage() {
-  const [lat, setLat] = useState('52.3');
-  const [lon, setLon] = useState('4.8');
+  const [lat, setLat] = useState('27.4728');
+  const [lon, setLon] = useState('94.912');
   const [radius, setRadius] = useState('15');
   const [depth, setDepth] = useState('3500');
   const [generating, setGenerating] = useState(false);

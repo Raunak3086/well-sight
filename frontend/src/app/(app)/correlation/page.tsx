@@ -10,11 +10,13 @@ import { getWellCorrelation } from '@/lib/api';
 import { CorrelationResponse } from '@/lib/types';
 import { cn, lithologyColor, eventIcon } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 
 export default function CorrelationPage() {
-  const [lat, setLat] = useState('52.3');
-  const [lon, setLon] = useState('4.8');
-  const [radius, setRadius] = useState('15');
+  const searchParams = useSearchParams();
+  const [lat, setLat] = useState(searchParams.get('lat') || '27.4728');
+  const [lon, setLon] = useState(searchParams.get('lon') || '94.912');
+  const [radius, setRadius] = useState(searchParams.get('radius') || '15');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<CorrelationResponse | null>(null);
   const [error, setError] = useState<string | null>(null);

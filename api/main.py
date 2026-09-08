@@ -158,6 +158,11 @@ def pipeline_task(file_path: str, doc_id: str):
     try:
         build_feature_table()
         train_risk_model()
+        try:
+            from ml.ensemble import train_ensemble
+            train_ensemble()
+        except Exception as e:
+            print(f"[Pipeline] Ensemble training failed (non-fatal): {e}")
     except Exception as e:
         print(f"[Pipeline] FAILED at ML training stage: {e}")
         set_pipeline_status(doc_id, {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9})
@@ -247,6 +252,64 @@ def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0):
         raise HTTPException(status_code=422, detail=str(exc))
     m, wells = generate_offset_map(lat, lon, radius_km)
     return {"wells": wells, "map_html": m.get_root().render()}
+
+
+@app.get("/wells/{well_id}")
+def get_well_by_id(well_id: str):
+    """Retrieve a single well and its related data by well_id."""
+    from graph.loader import get_driver
+    driver = get_driver()
+    try:
+        query = """
+        MATCH (w:Well {well_id: $well_id})
+        OPTIONAL MATCH (w)-[:EXPERIENCED]->(e:Event)
+        WITH w, collect(DISTINCT {
+            type: e.type, depth_m: e.depth_m, description: e.description,
+            npt_hours: e.npt_hours, mud_weight_ppg: e.mud_weight_ppg,
+            severity: e.severity, mitigation: e.mitigation
+        }) AS events
+        OPTIONAL MATCH (w)-[pf:PENETRATES]->(f:Formation)
+        WITH w, events, collect(DISTINCT {
+            name: f.name, lithology: f.lithology,
+            top_depth_m: pf.top_depth_m, base_depth_m: pf.base_depth_m
+        }) AS formations
+        OPTIONAL MATCH (w)-[:HAS_CASING]->(c:Casing)
+        WITH w, events, formations, collect(DISTINCT {
+            casing_type: c.casing_type, setting_depth_m: c.setting_depth_m,
+            size_inches: c.size_inches
+        }) AS casing_program
+        OPTIONAL MATCH (w)-[:USED]->(eq:Equipment)
+        WITH w, events, formations, casing_program,
+             collect(DISTINCT eq.name) AS equipment
+        RETURN w {.well_id, .name, .field_name, .lat, .lon, .spud_date,
+                  .total_depth_m, .wellbore_trajectory, .rig_type,
+                  .pore_pressure_ppg, .fracture_gradient_ppg} AS well,
+               events, formations, casing_program, equipment
+        """
+        with driver.session() as session:
+            result = session.run(query, well_id=well_id)
+            record = result.single()
+        if not record:
+            raise HTTPException(status_code=404, detail=f"Well '{well_id}' not found")
+        data = dict(record["well"])
+        # Filter out null-only event/formation/casing entries
+        data["drilling_events"] = [e for e in record["events"] if e.get("type")]
+        data["formations"] = sorted(
+            [f for f in record["formations"] if f.get("name")],
+            key=lambda f: f.get("top_depth_m") or 0
+        )
+        data["casing_program"] = sorted(
+            [c for c in record["casing_program"] if c.get("casing_type")],
+            key=lambda c: c.get("setting_depth_m") or 0
+        )
+        data["equipment"] = [e for e in record["equipment"] if e]
+        return data
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch well: {e}")
+    finally:
+        driver.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -959,6 +1022,8 @@ def browse_knowledge(
                 records.append(r.data())
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+    finally:
+        driver.close()
 
     return {"records": records, "total": len(records)}
 
@@ -982,6 +1047,8 @@ def get_event_types():
                 types.append(r.data())
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+    finally:
+        driver.close()
 
     return types
 
@@ -1006,6 +1073,8 @@ def get_formations():
                 formations.append(r.data())
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Query failed: {e}")
+    finally:
+        driver.close()
 
     return formations
 

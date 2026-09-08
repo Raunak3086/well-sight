@@ -116,6 +116,15 @@ def run_bootstrap():
             features_path=os.path.join(BASE_DIR, "data", "ml_features.csv"),
             model_dir=os.path.join(BASE_DIR, "data", "models")
         )
+        try:
+            from ml.ensemble import train_ensemble
+            train_ensemble(
+                features_path=os.path.join(BASE_DIR, "data", "ml_features.csv"),
+                model_dir=os.path.join(BASE_DIR, "data", "models")
+            )
+            print("  ✓ Ensemble models trained and saved.")
+        except Exception as e:
+            print(f"  ⚠ Ensemble training failed (non-fatal): {e}")
         print("  ✓ Models trained and saved.")
     except Exception as e:
         print(f"  ✗ ML training failed: {e}")
