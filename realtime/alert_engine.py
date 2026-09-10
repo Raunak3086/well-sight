@@ -154,6 +154,11 @@ class AlertEngine:
         if alert:
             alerts.append(alert)
 
+        # Rule 9: Ahead-of-bit Early Warning Corridor Lookahead (Phase 8)
+        corridor_alerts = self._check_corridor_lookahead(data_point, well_id, depth)
+        for ca in corridor_alerts:
+            alerts.append(ca)
+
         return alerts
 
     def _check_ml_anomaly(self, dp: dict, well_id: str, depth: float) -> Optional[Alert]:
@@ -330,6 +335,75 @@ class AlertEngine:
                 "If mechanical stuck, spot pill. If differential, reduce mud weight.",
             )
         return None
+
+    def _check_corridor_lookahead(self, dp: dict, well_id: str, depth: float) -> list[Alert]:
+        """Rule 9: Checks ahead-of-bit 100m lookahead corridor for upcoming/active hazards."""
+        if depth <= 0 or not well_id or well_id == "unknown":
+            return []
+
+        try:
+            from risk.corridor_engine import get_corridor_cache, get_corridor_scanner
+            cache = get_corridor_cache()
+            cached_scan = cache.get(well_id, depth)
+            if cached_scan is None:
+                fmt = dp.get("formation")
+                clusters, alerts, score, raw_hazards = get_corridor_scanner().scan(
+                    active_well_id=well_id,
+                    current_depth_m=depth,
+                    lookahead_m=100.0,
+                    formation=fmt,
+                )
+                cached_scan = clusters
+                cache.set(well_id, depth, cached_scan)
+            else:
+                clusters = cached_scan
+
+            emitted = []
+            for cluster in clusters:
+                dist_to_entry = cluster.start_depth_m - depth
+                # Active: inside corridor
+                if cluster.start_depth_m <= depth <= cluster.end_depth_m:
+                    sev = AlertSeverity.CRITICAL if cluster.severity.lower() in ("severe", "total", "critical") else AlertSeverity.HIGH
+                    cat = f"corridor_active_{cluster.event_type}"
+                    al = self._emit(
+                        well_id, sev, cat,
+                        f"🚨 ACTIVE CORRIDOR: {cluster.event_type.replace('_', ' ').title()}",
+                        f"Active bit inside {cluster.formation} hazard corridor ({cluster.start_depth_m:.0f}m–{cluster.end_depth_m:.0f}m). "
+                        f"Corroborated by {cluster.support_count} offset well(s): {', '.join(cluster.supporting_wells[:3])}.",
+                        depth,
+                        cluster.representative_event.remedial_action or "Review contingency procedures and maintain constant parameter monitoring.",
+                        cluster.supporting_wells,
+                    )
+                    if al:
+                        emitted.append(al)
+                # Upcoming: within 30m of entering corridor
+                elif 0 < dist_to_entry <= 30.0:
+                    sev = AlertSeverity.HIGH if cluster.severity.lower() in ("severe", "total", "critical") else AlertSeverity.MEDIUM
+                    cat = f"corridor_upcoming_{cluster.event_type}"
+                    al = self._emit(
+                        well_id, sev, cat,
+                        f"⚠️ UPCOMING CORRIDOR: {cluster.event_type.replace('_', ' ').title()} in {dist_to_entry:.0f}m",
+                        f"Approaching historical {cluster.event_type.replace('_', ' ')} corridor in {cluster.formation} "
+                        f"at {cluster.start_depth_m:.0f}m (+{dist_to_entry:.0f}m ahead). "
+                        f"Observed in {cluster.support_count} offset well(s): {', '.join(cluster.supporting_wells[:3])}.",
+                        depth,
+                        cluster.representative_event.remedial_action or "Pre-treat mud, prepare LCM/pill, and verify detection thresholds before entry.",
+                        cluster.supporting_wells,
+                    )
+                    if al:
+                        emitted.append(al)
+            return emitted
+        except Exception as exc:
+            logger.debug("Corridor lookahead alert check skipped: %s", exc)
+            return []
+
+    def invalidate_corridor_cache(self) -> None:
+        """Invalidates corridor lookahead cache (e.g. upon seek or well switch)."""
+        try:
+            from risk.corridor_engine import get_corridor_cache
+            get_corridor_cache().invalidate()
+        except Exception:
+            pass
 
     def get_active_alerts(self) -> list[dict]:
         """Returns all currently active (non-dismissed) alerts."""

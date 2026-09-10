@@ -5,7 +5,7 @@ Tracks application health, request throughput, latencies, and security events.
 
 import time
 import threading
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 _lock = threading.Lock()
 
@@ -17,6 +17,9 @@ _metrics: Dict[str, Any] = {
     "rate_limit_events_total": 0,
     "start_time": time.time(),
 }
+
+_ws_client_count: int = 0
+_inference_latencies: list = []
 
 
 def record_request(status_code: int, duration: float) -> None:
@@ -34,6 +37,27 @@ def record_request(status_code: int, duration: float) -> None:
             _metrics["rate_limit_events_total"] += 1
 
 
+def record_ws_clients(count: int) -> None:
+    global _ws_client_count
+    with _lock:
+        _ws_client_count = count
+
+
+def record_inference_latency(duration_ms: float) -> None:
+    with _lock:
+        _inference_latencies.append(duration_ms)
+        if len(_inference_latencies) > 1000:
+            _inference_latencies.pop(0)
+
+
+def _percentile(data: list, pct: int) -> Optional[float]:
+    if not data:
+        return None
+    sorted_data = sorted(data)
+    idx = int(len(sorted_data) * pct / 100)
+    return round(sorted_data[min(idx, len(sorted_data) - 1)], 2)
+
+
 def get_metrics_summary() -> Dict[str, Any]:
     with _lock:
         uptime = int(time.time() - _metrics["start_time"])
@@ -44,4 +68,7 @@ def get_metrics_summary() -> Dict[str, Any]:
             "auth_failures_total": _metrics["auth_failures_total"],
             "rbac_denials_total": _metrics["rbac_denials_total"],
             "rate_limit_events_total": _metrics["rate_limit_events_total"],
+            "ws_client_count": _ws_client_count,
+            "inference_latency_p50_ms": _percentile(_inference_latencies, 50),
+            "inference_latency_p99_ms": _percentile(_inference_latencies, 99),
         }

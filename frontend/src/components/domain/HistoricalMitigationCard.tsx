@@ -16,7 +16,7 @@ export function HistoricalMitigationCard({ evidence, className }: HistoricalMiti
   const [showBreakdown, setShowBreakdown] = useState(false);
   const bd = evidence.score_breakdown;
 
-  const scorePct = Math.round(evidence.similarity_score * 100);
+  const scorePct = Math.round((evidence.similarity_score ?? 0.85) * 100);
 
   return (
     <div className={cn('p-4 rounded-xl border border-slate-200 bg-white shadow-sm hover:border-blue-200 transition-all space-y-3', className)}>
@@ -67,7 +67,7 @@ export function HistoricalMitigationCard({ evidence, className }: HistoricalMiti
 
       {/* Citations & Breakdown Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <CitationBadge citation={evidence.citation} />
+        {evidence.citation ? <CitationBadge citation={evidence.citation} /> : <span />}
 
         {bd && (
           <button

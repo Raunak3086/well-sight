@@ -213,3 +213,34 @@ def determine_evidence_tier(scores: List[float]) -> str:
         return "LOW"
     else:
         return "INSUFFICIENT"
+
+
+def generate_confidence_basis(
+    supporting_wells: Optional[List[str]] = None,
+    formation_similarity: float = 0.5,
+    formation_name: Optional[str] = None,
+    corridor_score: Optional[float] = None,
+    ml_confidence: Optional[float] = None,
+    historical_success: Optional[float] = None,
+) -> List[str]:
+    """Generates an explainable engineering basis for recommendation confidence."""
+    basis: List[str] = []
+    if supporting_wells:
+        w_count = len(supporting_wells)
+        wells_str = ", ".join(supporting_wells[:3])
+        if w_count > 3:
+            wells_str += f" +{w_count - 3} more"
+        basis.append(f"{w_count} corroborating offset well(s) ({wells_str})")
+    if formation_similarity >= 0.85:
+        basis.append(f"Direct formation match ({formation_name or 'target formation'})")
+    elif formation_similarity >= 0.40:
+        basis.append(f"Geologically equivalent formation match ({formation_name or 'regional basin'})")
+    if corridor_score is not None and corridor_score > 0.4:
+        basis.append(f"Active ahead-of-bit corridor risk score ({corridor_score:.2f})")
+    if ml_confidence is not None and ml_confidence > 0.5:
+        basis.append(f"ML predictive model corroboration ({ml_confidence:.1%})")
+    if historical_success is not None and historical_success >= 0.80:
+        basis.append("Documented operational success in offset historical record")
+    if not basis:
+        basis.append("Deterministic engineering procedural standard")
+    return basis

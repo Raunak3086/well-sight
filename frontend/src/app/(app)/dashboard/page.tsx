@@ -14,8 +14,10 @@ import { AIInsightCard } from '@/components/domain/AIInsightCard';
 import { ChartContainer } from '@/components/charts/ChartContainer';
 import { RiskDonutChart } from '@/components/charts/RiskDonutChart';
 import { OffsetBarChart } from '@/components/charts/OffsetBarChart';
-import { assessLocation, getActiveAlerts, getAlertHistory, dismissAlert } from '@/lib/api';
-import { LocationAssessment, Alert } from '@/lib/types';
+import { assessLocation, getActiveAlerts, getAlertHistory, dismissAlert, getAheadOfBitCorridor } from '@/lib/api';
+import { LocationAssessment, Alert, DepthCorridorResult } from '@/lib/types';
+import { EarlyWarningCorridorCard } from '@/components/domain/EarlyWarningCorridorCard';
+import { SIHDemoStepper } from '@/components/domain/SIHDemoStepper';
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -23,20 +25,28 @@ export default function DashboardPage() {
   const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
   const [activeAlerts, setActiveAlerts] = useState<Alert[]>([]);
   const [alertHistory, setAlertHistory] = useState<Alert[]>([]);
+  const [corridorResult, setCorridorResult] = useState<DepthCorridorResult | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
       try {
-        const [locationData, active, history] = await Promise.all([
+        const [locationData, active, history, corridor] = await Promise.all([
           assessLocation({ lat: 27.4728, lon: 94.912, radius_km: 10, total_depth: 3000 }),
           getActiveAlerts(),
           getAlertHistory(10),
+          getAheadOfBitCorridor({
+            active_well_id: 'OIL-ASSAM-0012',
+            current_depth_m: 2850,
+            lookahead_m: 100,
+            formation: 'Tipam Sandstone',
+          }).catch(() => null),
         ]);
         setAssessment(locationData);
         setActiveAlerts(active);
         setAlertHistory(history);
+        if (corridor) setCorridorResult(corridor);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch dashboard data');
       } finally {
@@ -116,6 +126,9 @@ export default function DashboardPage() {
   return (
     <ContentLayout>
       <PageHeader title="Dashboard" description="Real-time overview of drilling operations" />
+
+      {/* SIH 2026 Presentation Stepper (Phase 10) */}
+      <SIHDemoStepper />
       
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -172,6 +185,11 @@ export default function DashboardPage() {
             </CardBody>
           </Card>
         </div>
+      </div>
+
+      {/* Ahead-of-Bit Lookahead Corridor (Phase 8) */}
+      <div className="mb-6">
+        <EarlyWarningCorridorCard result={corridorResult} />
       </div>
 
       {/* Charts Row */}

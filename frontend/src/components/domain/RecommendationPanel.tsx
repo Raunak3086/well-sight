@@ -244,10 +244,10 @@ export function RecommendationPanel({
               <span
                 className={cn(
                   'px-2.5 py-0.5 rounded-full text-xs font-extrabold border',
-                  tierColors[result.evidence_tier]
+                  tierColors[result.evidence_tier || 'MEDIUM']
                 )}
               >
-                {result.evidence_tier} EVIDENCE TIER
+                {result.evidence_tier || 'MEDIUM'} EVIDENCE TIER
               </span>
               <span className="text-xs text-slate-400 font-mono">
                 ({result.historical_evidence.length} empirical cases, {result.engineering_guidance.length} deterministic rules)

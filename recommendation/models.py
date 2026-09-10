@@ -1,7 +1,7 @@
-﻿"""Pydantic data models for grounded recommendation and mitigation engine."""
+"""Pydantic data models for grounded recommendation and mitigation engine."""
 
 from typing import Dict, List, Optional, Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from search.models import SourceCitation
 
@@ -31,6 +31,20 @@ class EvidenceReference(BaseModel):
     citation: SourceCitation
     similarity_score: float
     score_breakdown: Optional[ScoreBreakdown] = None
+    # Aliases for Phase 9 contract compliance
+    source_well_id: Optional[str] = None
+    event_depth: Optional[float] = None
+    exact_excerpt: Optional[str] = None
+
+    @model_validator(mode="after")
+    def populate_aliases(self) -> "EvidenceReference":
+        if self.source_well_id is None:
+            self.source_well_id = self.well_id
+        if self.event_depth is None:
+            self.event_depth = self.depth_m
+        if self.exact_excerpt is None and self.citation:
+            self.exact_excerpt = self.citation.source_excerpt
+        return self
 
 
 class RecommendationItem(BaseModel):
@@ -52,13 +66,58 @@ class RecommendationItem(BaseModel):
     requires_well_control_approval: bool = False
     requires_superintendent_escalation: bool = False
 
+    # Phase 9 Multi-Tier & Output Contract Additions
+    id: Optional[str] = None
+    provenance: Optional[Literal["HISTORICAL_DDR_EVIDENCE", "ENGINEERING_SOP", "ML_PREDICTIVE_GUIDANCE"]] = None
+    title: Optional[str] = None
+    recommendation: Optional[str] = None
+    risk_score: Optional[float] = None
+    current_depth_m: Optional[float] = None
+    relevant_depth_start_m: Optional[float] = None
+    relevant_depth_end_m: Optional[float] = None
+    supporting_wells: List[str] = Field(default_factory=list)
+    source: Optional[str] = None
+    source_reference: Optional[str] = None
+    rule_id: Optional[str] = None
+    confidence_basis: List[str] = Field(default_factory=list)
+    supporting_evidence: Optional[Dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def sync_provenance_and_aliases(self) -> "RecommendationItem":
+        if self.id is None:
+            self.id = self.recommendation_id
+        if self.recommendation is None:
+            self.recommendation = self.action
+        if self.risk_score is None:
+            self.risk_score = self.ranking_score
+        if self.relevant_depth_start_m is None:
+            self.relevant_depth_start_m = self.applicable_depth_from_m
+        if self.relevant_depth_end_m is None:
+            self.relevant_depth_end_m = self.applicable_depth_to_m
+        if self.provenance is None:
+            if self.source_type == "HISTORICAL_DDR":
+                self.provenance = "HISTORICAL_DDR_EVIDENCE"
+            elif self.source_type == "ENGINEERING_RULE":
+                self.provenance = "ENGINEERING_SOP"
+            elif self.source_type == "ML_MODEL":
+                self.provenance = "ML_PREDICTIVE_GUIDANCE"
+        if not self.supporting_wells and self.evidence:
+            wells = []
+            for ev in self.evidence:
+                wid = ev.well_id or ev.source_well_id
+                if wid and wid not in wells:
+                    wells.append(wid)
+            self.supporting_wells = wells
+        return self
+
 
 class RecommendationRequest(BaseModel):
     """Input payload for generating grounded drilling mitigation recommendations."""
-    active_well_id: str
-    current_depth_m: float
+    active_well_id: Optional[str] = None
+    current_depth_m: Optional[float] = None
     formation: Optional[str] = None
-    hazard_type: str  # "loss_circulation", "kick", "stuck_pipe", "wellbore_instability", "cement_failure", etc.
+    basin: Optional[str] = None
+    hazard_type: Optional[str] = "all"  # "loss_circulation", "kick", "stuck_pipe", "wellbore_instability", etc.
     hazard_probability: Optional[float] = None
     severity: Optional[str] = "moderate"
     current_telemetry: Optional[Dict[str, Any]] = None
@@ -70,6 +129,28 @@ class RecommendationRequest(BaseModel):
     pressure_margin: Optional[float] = None
     top_k: int = 5
     include_llm_advisory: bool = False
+
+    # Contract aliases
+    well_id: Optional[str] = None
+    depth_m: Optional[float] = None
+    corridor_alerts: Optional[List[Any]] = None
+    historical_events: Optional[List[Any]] = None
+    similarity_results: Optional[List[Any]] = None
+    ml_predictions: Optional[Dict[str, Any]] = None
+    anomaly_scores: Optional[Dict[str, Any]] = None
+    sop_rules: Optional[List[Any]] = None
+
+    @model_validator(mode="after")
+    def resolve_well_and_depth(self) -> "RecommendationRequest":
+        if not self.active_well_id:
+            self.active_well_id = self.well_id or "OIL-ASSAM-0012"
+        if self.current_depth_m is None:
+            self.current_depth_m = self.depth_m if self.depth_m is not None else 2850.0
+        return self
+
+
+# Ergonomic alias for Phase 9 specification
+RecommendationContext = RecommendationRequest
 
 
 class SafetyEscalation(BaseModel):
@@ -104,5 +185,7 @@ class RecommendationResponse(BaseModel):
     citations: List[SourceCitation]
     safety_escalation: Optional[SafetyEscalation] = None
     llm_advisory: Optional[str] = None
+    confidence: Optional[float] = None
+    supporting_wells: List[str] = Field(default_factory=list)
     model_version: str = "recommendation-v1"
     is_demo: bool = True

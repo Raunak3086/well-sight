@@ -1,7 +1,8 @@
-﻿"""Recommendation & Mitigation Engine package for eRTMAC-NWIS."""
+"""Recommendation & Mitigation Engine package for eRTMAC-NWIS."""
 
 from .models import (
     RecommendationRequest,
+    RecommendationContext,
     RecommendationResponse,
     RecommendationItem,
     EvidenceReference,
@@ -9,7 +10,7 @@ from .models import (
     SafetyEscalation,
 )
 from .engine import RecommendationEngine
-from .ranking import compute_recommendation_score, determine_evidence_tier
+from .ranking import compute_recommendation_score, determine_evidence_tier, generate_confidence_basis
 from .rules import get_engineering_rules_for_hazard
 from .safety import evaluate_safety_escalation, sanitize_untrusted_text, validate_no_autonomous_commands
 
@@ -25,6 +26,7 @@ def get_recommendation_engine() -> RecommendationEngine:
 __all__ = [
     "RecommendationEngine",
     "RecommendationRequest",
+    "RecommendationContext",
     "RecommendationResponse",
     "RecommendationItem",
     "EvidenceReference",
@@ -33,6 +35,7 @@ __all__ = [
     "get_recommendation_engine",
     "compute_recommendation_score",
     "determine_evidence_tier",
+    "generate_confidence_basis",
     "get_engineering_rules_for_hazard",
     "evaluate_safety_escalation",
     "sanitize_untrusted_text",

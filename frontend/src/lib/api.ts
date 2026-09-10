@@ -13,13 +13,14 @@ import type {
   CentralRiskResult, DepthCorridorResult,
   RAGSearchRequest, RAGSearchResponse, IngestValidateResponse,
   RecommendationRequest, RecommendationResponse,
+  DemoState, DemoStepRequest, DemoActionRequest,
 } from './types';
 
 
 
 import { getToken, removeToken } from './auth';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 class ApiError extends Error {
   status: number;
@@ -196,7 +197,99 @@ export function createRealtimeWebSocket(
   return ws;
 }
 
-// ── Report Generation ──
+export type ConnectionStatus = 'IDLE' | 'CONNECTING' | 'LIVE' | 'REPLAY' | 'DISCONNECTED' | 'RECONNECTING';
+
+export interface RealtimeConnection {
+  disconnect: () => void;
+  getStatus: () => ConnectionStatus;
+}
+
+/**
+ * Creates a WebSocket connection with automatic exponential backoff reconnection.
+ * Returns a RealtimeConnection handle for controlling the connection.
+ */
+export function createRealtimeWebSocketWithReconnect(
+  onMessage: (msg: { data: DrillingDataPoint; alerts: Alert[]; active_alert_count: number; type?: string }) => void,
+  onStatusChange: (status: ConnectionStatus) => void,
+  options?: { isReplay?: boolean; maxRetries?: number }
+): RealtimeConnection {
+  const MAX_RETRIES = options?.maxRetries ?? 10;
+  const isReplay = options?.isReplay ?? false;
+
+  let ws: WebSocket | null = null;
+  let retryCount = 0;
+  let stopped = false;
+  let currentStatus: ConnectionStatus = 'IDLE';
+
+  const setStatus = (s: ConnectionStatus) => {
+    currentStatus = s;
+    onStatusChange(s);
+  };
+
+  const connect = () => {
+    if (stopped) return;
+
+    setStatus(retryCount === 0 ? 'CONNECTING' : 'RECONNECTING');
+
+    let wsUrl = API_BASE.replace(/^http/, 'ws') + '/ws/realtime';
+    const token = getToken();
+    if (token) wsUrl += `?token=${encodeURIComponent(token)}`;
+
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      retryCount = 0;
+      setStatus(isReplay ? 'REPLAY' : 'LIVE');
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        // Ignore heartbeat frames
+        if (msg.type === 'heartbeat') return;
+        onMessage(msg);
+      } catch (e) {
+        // Silent parse error
+      }
+    };
+
+    ws.onerror = () => {
+      // onerror always precedes onclose; handle in onclose
+    };
+
+    ws.onclose = () => {
+      ws = null;
+      if (stopped) {
+        setStatus('DISCONNECTED');
+        return;
+      }
+      if (retryCount >= MAX_RETRIES) {
+        setStatus('DISCONNECTED');
+        return;
+      }
+      setStatus('RECONNECTING');
+      const delay = Math.min(1000 * Math.pow(2, retryCount), 30000); // max 30s
+      retryCount++;
+      setTimeout(connect, delay);
+    };
+  };
+
+  connect();
+
+  return {
+    disconnect: () => {
+      stopped = true;
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+      setStatus('DISCONNECTED');
+    },
+    getStatus: () => currentStatus,
+  };
+}
+
+
 export async function generateReport(params: {
   lat: number; lon: number; radius_km: number; total_depth: number;
 }): Promise<void> {
@@ -403,8 +496,22 @@ export async function evaluateDepthCorridor(params: {
   current_depth_m: number;
   lookahead_m?: number;
   formation?: string;
+  basin?: string;
 }): Promise<DepthCorridorResult> {
   return request<DepthCorridorResult>('/risk/evaluate_depth_corridor', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function getAheadOfBitCorridor(params: {
+  active_well_id: string;
+  current_depth_m: number;
+  lookahead_m?: number;
+  formation?: string;
+  basin?: string;
+}): Promise<DepthCorridorResult> {
+  return request<DepthCorridorResult>('/realtime/alerts/corridor', {
     method: 'POST',
     body: JSON.stringify(params),
   });
@@ -446,6 +553,84 @@ export async function generateRecommendations(
   });
 }
 
+// ── Replay Scrubbing & Controls (Phase 6G) ──
+export async function replaySeek(params: { position?: number; depth_m?: number }): Promise<{
+  status: string; type: string; position?: number; depth_m?: number; success: boolean;
+}> {
+  return request('/realtime/replay/seek', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
 
+export async function replayPause(): Promise<{ status: string }> {
+  return request('/realtime/replay/pause', { method: 'POST' });
+}
 
+export async function replayResume(): Promise<{ status: string }> {
+  return request('/realtime/replay/resume', { method: 'POST' });
+}
+
+export async function replaySpeed(playback_speed: number): Promise<{
+  status: string; playback_speed: number; interval_sec: number;
+}> {
+  return request('/realtime/replay/speed', {
+    method: 'POST',
+    body: JSON.stringify({ playback_speed }),
+  });
+}
+
+export async function getReplayStatus(): Promise<{
+  active: boolean;
+  running?: boolean;
+  paused?: boolean;
+  current_depth_m?: number;
+  playback_speed?: number;
+  source_type?: string;
+  total_records?: number;
+  current_position?: number;
+  is_paused?: boolean;
+  progress_pct?: number;
+}> {
+  return request('/realtime/replay/status');
+}
+
+// ── Multi-Tier Recommendations (Phase 9) ──
+export async function getRecommendations(
+  req: RecommendationRequest
+): Promise<RecommendationResponse> {
+  return request<RecommendationResponse>('/recommendations', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+// ── SIH Presentation & Jury Demo (Phase 10) ──
+export async function getDemoState(): Promise<DemoState> {
+  return request<DemoState>('/demo/state');
+}
+
+export async function stepDemo(step?: number): Promise<DemoState> {
+  return request<DemoState>('/demo/step', {
+    method: 'POST',
+    body: JSON.stringify(step !== undefined ? { step } : {}),
+  });
+}
+
+export async function resetDemo(): Promise<DemoState> {
+  return request<DemoState>('/demo/reset', {
+    method: 'POST',
+  });
+}
+
+export async function executeDemoAction(
+  action_id: string,
+  notes?: string,
+  acknowledged_by?: string
+): Promise<DemoState> {
+  return request<DemoState>('/demo/action', {
+    method: 'POST',
+    body: JSON.stringify({ action_id, notes, acknowledged_by }),
+  });
+}
 

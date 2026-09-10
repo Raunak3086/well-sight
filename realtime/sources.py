@@ -7,6 +7,7 @@ either from synthetic rig simulation or historical time-series replays
 """
 
 import abc
+import bisect
 import csv
 import logging
 import os
@@ -49,6 +50,33 @@ class TelemetrySource(abc.ABC):
     def reset(self):
         """Resets the playback position or simulation parameters."""
         pass
+
+    def seek(self, position: int) -> bool:
+        """Seeks to a specific record position. Returns True if successful."""
+        return False  # Default: not supported
+
+    def pause(self) -> None:
+        """Pauses playback."""
+        pass
+
+    def resume(self) -> None:
+        """Resumes paused playback."""
+        pass
+
+    @property
+    def total_records(self) -> int:
+        """Total number of records in the dataset."""
+        return 0
+
+    @property
+    def current_position(self) -> int:
+        """Current playback position (record index)."""
+        return 0
+
+    @property
+    def is_paused(self) -> bool:
+        """True if playback is currently paused."""
+        return False
 
 
 class SyntheticTelemetrySource(TelemetrySource):
@@ -130,11 +158,13 @@ class VolveTelemetrySource(TelemetrySource):
         env_path = os.environ.get("VOLVE_DATA_PATH")
         self.file_path = file_path or env_path or DEFAULT_FIXTURE_PATH
         self.requested_well_id = well_id
-        self.playback_speed = max(1.0, min(playback_speed, 10.0))
+        self.playback_speed = max(0.25, min(playback_speed, 10.0))
         self.loop = loop
 
         self.records: List[Dict[str, Any]] = []
+        self._depth_index: List[float] = []
         self._current_index: int = 0
+        self._paused: bool = False
         self.is_fixture_data: bool = False
 
         self._load_dataset()
@@ -154,6 +184,7 @@ class VolveTelemetrySource(TelemetrySource):
 
         self.is_fixture_data = "fixture" in self.file_path.lower() or "sample" in self.file_path.lower()
         self.records = []
+        self._depth_index = []
 
         try:
             with open(self.file_path, "r", encoding="utf-8") as f:
@@ -181,17 +212,22 @@ class VolveTelemetrySource(TelemetrySource):
                     well_val = self.requested_well_id or row.get("WELL_NAME") or row.get("WELL_ID") or "VOLVE-01"
                     pt_dict["well_id"] = str(well_val).strip()
 
-                    # Parse timestamp
+                    # Parse historical timestamp
                     dt_str = row.get("DATE_TIME") or row.get("TIMESTAMP") or row.get("TIME")
                     if dt_str:
+                        dt_clean = str(dt_str).strip()
+                        pt_dict["historical_datetime"] = dt_clean
                         try:
-                            # Handle ISO 8601 or standard datetime
-                            dt_clean = dt_str.replace("Z", "+00:00")
-                            pt_dict["timestamp"] = datetime.fromisoformat(dt_clean).timestamp()
+                            iso_str = dt_clean.replace("Z", "+00:00")
+                            pt_dict["historical_timestamp"] = datetime.fromisoformat(iso_str).timestamp()
                         except Exception:
-                            pt_dict["timestamp"] = time.time()
+                            pt_dict["historical_timestamp"] = None
                     else:
-                        pt_dict["timestamp"] = time.time()
+                        pt_dict["historical_datetime"] = None
+                        pt_dict["historical_timestamp"] = None
+
+                    pt_dict["timestamp"] = time.time()
+                    pt_dict["is_replay"] = True
 
                     # Map standard numeric channels
                     for std_key, actual_key in header_lookup.items():
@@ -200,16 +236,14 @@ class VolveTelemetrySource(TelemetrySource):
                             try:
                                 pt_dict[std_key] = float(raw_val)
                             except ValueError:
-                                pass
+                                pt_dict[std_key] = None
+                        else:
+                            pt_dict[std_key] = None
 
-                    # Default fallback values for non-provided telemetry channels
-                    if "mud_weight_out_ppg" not in pt_dict and "mud_weight_in_ppg" in pt_dict:
-                        pt_dict["mud_weight_out_ppg"] = round(pt_dict["mud_weight_in_ppg"] - 0.1, 2)
-                    if "ecd" not in pt_dict and "mud_weight_in_ppg" in pt_dict:
-                        pt_dict["ecd"] = round(pt_dict["mud_weight_in_ppg"] + 0.4, 2)
-                    if "temperature_c" not in pt_dict:
-                        depth = pt_dict.get("depth_m", 1000.0)
-                        pt_dict["temperature_c"] = round(35.0 + (depth / 100.0) * 2.0, 1)
+                    # If downhole temperature is not in log, compute geothermal baseline
+                    if pt_dict.get("temperature_c") is None:
+                        depth_val = pt_dict.get("depth_m", 1000.0) or 1000.0
+                        pt_dict["temperature_c"] = round(35.0 + (depth_val / 100.0) * 2.0, 1)
 
                     pt_dict["status"] = "drilling"
                     pt_dict["formation"] = "Volve Carbonate / Sandstone"
@@ -219,13 +253,39 @@ class VolveTelemetrySource(TelemetrySource):
                     clean_frame = sanitize_telemetry_frame(pt_dict, fallback_well_id=pt_dict["well_id"])
                     self.records.append(clean_frame)
 
-            logger.info(f"Loaded {len(self.records)} Volve telemetry points from {self.file_path}")
+            # Sort records chronologically
+            self.records.sort(
+                key=lambda r: (
+                    r.get("historical_timestamp") if r.get("historical_timestamp") is not None else float("-inf"),
+                    r.get("depth_m", 0.0),
+                )
+            )
+            self._depth_index = [float(r.get("depth_m", 0.0)) for r in self.records]
+            logger.info("Loaded %d Volve telemetry points from %s", len(self.records), self.file_path)
         except Exception as e:
-            logger.error(f"Failed to load Volve dataset from {self.file_path}: {e}")
+            logger.error("Failed to load Volve dataset from %s: %s", self.file_path, e)
             self.records = []
+            self._depth_index = []
+
+    def get_next_delta_sec(self) -> float:
+        """Calculates proportional scaled delay between consecutive historical records."""
+        if not self.records or self._current_index <= 0 or self._current_index >= len(self.records):
+            return max(0.01, min(2.0 / max(self.playback_speed, 0.01), 5.0))
+        prev_rec = self.records[self._current_index - 1]
+        curr_rec = self.records[self._current_index]
+        t_prev = prev_rec.get("historical_timestamp")
+        t_curr = curr_rec.get("historical_timestamp")
+        if t_prev is not None and t_curr is not None and t_curr > t_prev:
+            dt = t_curr - t_prev
+        else:
+            dt = 2.0
+        scaled = dt / max(self.playback_speed, 0.01)
+        return max(0.01, min(scaled, 5.0))
 
     def get_next_point(self) -> Optional[DrillingDataPoint]:
-        """Returns the next record converted to a DrillingDataPoint."""
+        """Returns the next record converted to a DrillingDataPoint. Returns None if paused."""
+        if getattr(self, "_paused", False):
+            return None
         if not self.records:
             return None
 
@@ -242,21 +302,24 @@ class VolveTelemetrySource(TelemetrySource):
             timestamp=time.time(),  # Real-time replay epoch timestamp
             well_id=rec.get("well_id", "VOLVE-01"),
             depth_m=rec.get("depth_m", 0.0),
-            rop_m_hr=rec.get("rop_m_hr", 0.0),
-            wob_klb=rec.get("wob_klb", 0.0),
-            rpm=rec.get("rpm", 0.0),
-            torque_kft_lb=rec.get("torque_kft_lb", 0.0),
-            standpipe_pressure_psi=rec.get("standpipe_pressure_psi", 0.0),
-            mud_weight_in_ppg=rec.get("mud_weight_in_ppg") or 10.0,
-            mud_weight_out_ppg=rec.get("mud_weight_out_ppg") or 9.9,
-            flow_rate_gpm=rec.get("flow_rate_gpm", 0.0),
-            hook_load_klb=rec.get("hook_load_klb", 180.0),
-            gas_units=rec.get("gas_units", 10.0),
+            rop_m_hr=rec.get("rop_m_hr"),
+            wob_klb=rec.get("wob_klb"),
+            rpm=rec.get("rpm"),
+            torque_kft_lb=rec.get("torque_kft_lb"),
+            standpipe_pressure_psi=rec.get("standpipe_pressure_psi"),
+            mud_weight_in_ppg=rec.get("mud_weight_in_ppg"),
+            mud_weight_out_ppg=rec.get("mud_weight_out_ppg"),
+            flow_rate_gpm=rec.get("flow_rate_gpm"),
+            hook_load_klb=rec.get("hook_load_klb"),
+            gas_units=rec.get("gas_units"),
             formation=rec.get("formation", "Volve Formation"),
             status=rec.get("status", "drilling"),
             anomalies=rec.get("anomalies", []),
             ecd=rec.get("ecd"),
             temperature_c=rec.get("temperature_c"),
+            historical_timestamp=rec.get("historical_timestamp"),
+            historical_datetime=rec.get("historical_datetime"),
+            is_replay=True,
         )
 
     def has_more(self) -> bool:
@@ -266,3 +329,56 @@ class VolveTelemetrySource(TelemetrySource):
 
     def reset(self):
         self._current_index = 0
+
+    def seek(self, position: int) -> bool:
+        """Seeks to a specific record index. Clamps to valid range."""
+        if not self.records:
+            return False
+        self._current_index = max(0, min(position, len(self.records) - 1))
+        logger.info("Replay seeked to position %d of %d", self._current_index, len(self.records))
+        return True
+
+    def seek_to_depth(self, depth_m: float) -> bool:
+        """Seeks to the record closest to the given depth using binary search. Returns True if found."""
+        if not self.records or not self._depth_index:
+            return False
+        if depth_m <= self._depth_index[0]:
+            self._current_index = 0
+            logger.info("Replay seeked to depth %sm (before start) -> position 0", depth_m)
+            return True
+        if depth_m >= self._depth_index[-1]:
+            self._current_index = len(self.records) - 1
+            logger.info("Replay seeked to depth %sm (after end) -> position %d", depth_m, self._current_index)
+            return True
+
+        idx = bisect.bisect_left(self._depth_index, depth_m)
+        if idx > 0:
+            d_prev = abs(self._depth_index[idx - 1] - depth_m)
+            d_curr = abs(self._depth_index[idx] - depth_m)
+            self._current_index = idx - 1 if d_prev <= d_curr else idx
+        else:
+            self._current_index = 0
+        logger.info("Replay seeked to depth %sm -> position %d", depth_m, self._current_index)
+        return True
+
+    def pause(self) -> None:
+        """Pauses playback."""
+        self._paused = True
+        logger.info("Replay paused")
+
+    def resume(self) -> None:
+        """Resumes paused playback."""
+        self._paused = False
+        logger.info("Replay resumed")
+
+    @property
+    def total_records(self) -> int:
+        return len(self.records)
+
+    @property
+    def current_position(self) -> int:
+        return self._current_index
+
+    @property
+    def is_paused(self) -> bool:
+        return getattr(self, '_paused', False)

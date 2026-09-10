@@ -86,6 +86,10 @@ export interface DrillingDataPoint {
   anomaly_severity?: 'normal' | 'warning' | 'high';
   anomaly_flags?: string[];
   model_version?: string;
+  // Phase 7 Historical Replay Fields
+  historical_timestamp?: number;
+  historical_datetime?: string;
+  is_replay?: boolean;
 }
 
 
@@ -422,6 +426,52 @@ export interface CorridorHazard {
   remedial_action?: string;
 }
 
+export interface CorridorEvidence {
+  source_well: string;
+  source_depth_m: number;
+  event_type: string;
+  severity: string;
+  description: string;
+  formation: string;
+  formation_match: 'same' | 'equivalent' | 'unrelated' | string;
+  distance_ahead_m: number;
+  remedial_action?: string | null;
+  npt_hours?: number | null;
+  mud_weight_ppg?: number | null;
+  well_similarity?: number;
+}
+
+export interface CorridorCluster {
+  cluster_id: string;
+  start_depth_m: number;
+  end_depth_m: number;
+  event_type: string;
+  severity: string;
+  formation: string;
+  formation_match: string;
+  supporting_wells: string[];
+  support_count: number;
+  risk_score: number;
+  confidence: 'low' | 'medium' | 'high' | string;
+  alert_status: 'UPCOMING' | 'ACTIVE' | 'RESOLVED' | string;
+  representative_event: CorridorEvidence;
+  evidence: CorridorEvidence[];
+}
+
+export interface CorridorAlert {
+  alert_id: string;
+  cluster_id: string;
+  event_type: string;
+  severity: string;
+  status: 'UPCOMING' | 'ACTIVE' | 'RESOLVED' | string;
+  start_depth_m: number;
+  end_depth_m: number;
+  distance_to_entry_m: number;
+  message: string;
+  recommended_action: string;
+  supporting_wells?: string[];
+}
+
 export interface DepthCorridorResult {
   active_well_id: string;
   current_depth_m: number;
@@ -431,6 +481,8 @@ export interface DepthCorridorResult {
   hazards: CorridorHazard[];
   risk_score: number;
   model_version: string;
+  corridors?: CorridorCluster[];
+  alert_states?: CorridorAlert[];
 }
 
 // ── Phase 5: Historical DDR Extraction, GraphRAG & Evidence Types ──────────
@@ -543,32 +595,50 @@ export interface ScoreBreakdown {
 
 export interface EvidenceReference {
   well_id: string;
-  well_name: string;
+  well_name?: string;
+  source_well_id?: string;
   event_type: string;
   depth_m?: number;
+  event_depth?: number;
   formation?: string;
   historical_action: string;
   historical_outcome: string;
   source_document: string;
   source_page?: number;
-  citation: SourceCitation;
-  similarity_score: number;
+  page_number?: number;
+  exact_excerpt?: string;
+  citation?: SourceCitation;
+  similarity_score?: number;
   score_breakdown?: ScoreBreakdown;
 }
 
 export interface RecommendationItem {
+  id?: string;
   recommendation_id: string;
   hazard_type: string;
   priority: 'critical' | 'high' | 'medium' | 'advisory';
   action: string;
+  title?: string;
+  recommendation?: string;
   rationale: string;
   evidence: EvidenceReference[];
   confidence: number;
   ranking_score: number;
+  risk_score?: number;
   score_breakdown?: ScoreBreakdown;
   source_type: 'HISTORICAL_DDR' | 'ENGINEERING_RULE' | 'ML_MODEL';
+  provenance?: 'HISTORICAL_DDR_EVIDENCE' | 'ENGINEERING_SOP' | 'ML_PREDICTIVE_GUIDANCE' | string;
+  source?: string;
+  source_reference?: string;
+  rule_id?: string;
+  confidence_basis?: string[];
+  supporting_evidence?: Record<string, any>;
+  supporting_wells?: string[];
   applicable_depth_from_m?: number;
   applicable_depth_to_m?: number;
+  current_depth_m?: number;
+  relevant_depth_start_m?: number;
+  relevant_depth_end_m?: number;
   formation?: string;
   warnings: string[];
   requires_well_control_approval?: boolean;
@@ -576,10 +646,11 @@ export interface RecommendationItem {
 }
 
 export interface RecommendationRequest {
-  active_well_id: string;
-  current_depth_m: number;
+  active_well_id?: string;
+  current_depth_m?: number;
   formation?: string;
-  hazard_type: string;
+  basin?: string;
+  hazard_type?: string;
   hazard_probability?: number;
   severity?: string;
   current_telemetry?: Record<string, any>;
@@ -591,6 +662,13 @@ export interface RecommendationRequest {
   pressure_margin?: number;
   top_k?: number;
   include_llm_advisory?: boolean;
+  well_id?: string;
+  depth_m?: number;
+  corridor_alerts?: any[];
+  historical_events?: any[];
+  similarity_results?: any[];
+  ml_predictions?: Record<string, any>;
+  anomaly_scores?: Record<string, any>;
 }
 
 export interface SafetyEscalation {
@@ -607,18 +685,69 @@ export interface RecommendationResponse {
   hazard_type: string;
   current_depth_m: number;
   formation?: string;
-  risk_context: Record<string, any>;
+  risk_context?: Record<string, any>;
   recommendations: RecommendationItem[];
   historical_evidence: EvidenceReference[];
   engineering_guidance: RecommendationItem[];
-  evidence_tier: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT';
+  evidence_tier?: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT';
   warnings: string[];
-  citations: SourceCitation[];
+  citations?: SourceCitation[];
   safety_escalation?: SafetyEscalation;
   llm_advisory?: string;
-  model_version: string;
-  is_demo: boolean;
+  model_version?: string;
+  is_demo?: boolean;
+  confidence?: number;
+  supporting_wells?: string[];
+  autonomous_action_permitted?: boolean;
 }
+
+// ── SIH Presentation & Jury Demo Types ─────────────────────────────────────
+
+export type DemoStateName =
+  | 'IDLE'
+  | 'WELL_SELECTED'
+  | 'SIMILAR_WELLS_LOADED'
+  | 'REPLAY_STARTED'
+  | 'CORRIDOR_UPCOMING'
+  | 'CORRIDOR_ACTIVE'
+  | 'RISK_EXPLAINED'
+  | 'EVIDENCE_VIEWED'
+  | 'RECOMMENDATION_DISPLAYED'
+  | 'ACTION_ACKNOWLEDGED'
+  | 'COMPLETED';
+
+export interface DemoState {
+  current_step: number;
+  total_steps: number;
+  state: DemoStateName;
+  title: string;
+  description: string;
+  well_id: string;
+  depth_m: number;
+  formation: string;
+  basin: string;
+  timestamp: string;
+  labels: string[];
+  autonomous_action_permitted: boolean;
+  payload: Record<string, any>;
+  history?: Array<{
+    step: number;
+    state: string;
+    timestamp: string;
+    notes?: string;
+  }>;
+}
+
+export interface DemoStepRequest {
+  step?: number;
+}
+
+export interface DemoActionRequest {
+  action_id: string;
+  notes?: string;
+  acknowledged_by?: string;
+}
+
 
 
 

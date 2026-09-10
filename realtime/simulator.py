@@ -22,16 +22,16 @@ class DrillingDataPoint:
     timestamp: float
     well_id: str
     depth_m: float
-    rop_m_hr: float              # Rate of Penetration
-    wob_klb: float               # Weight on Bit (kilo-pounds)
-    rpm: float                   # Rotary Speed
-    torque_kft_lb: float         # Torque (kilo-foot-pounds)
-    standpipe_pressure_psi: float
-    mud_weight_in_ppg: float     # Mud Weight In
-    mud_weight_out_ppg: float    # Mud Weight Out
-    flow_rate_gpm: float         # Flow Rate (gallons/min)
-    hook_load_klb: float         # Hook Load
-    gas_units: float             # Total Gas (background gas)
+    rop_m_hr: Optional[float] = None              # Rate of Penetration
+    wob_klb: Optional[float] = None               # Weight on Bit (kilo-pounds)
+    rpm: Optional[float] = None                   # Rotary Speed
+    torque_kft_lb: Optional[float] = None         # Torque (kilo-foot-pounds)
+    standpipe_pressure_psi: Optional[float] = None
+    mud_weight_in_ppg: Optional[float] = None     # Mud Weight In
+    mud_weight_out_ppg: Optional[float] = None    # Mud Weight Out
+    flow_rate_gpm: Optional[float] = None         # Flow Rate (gallons/min)
+    hook_load_klb: Optional[float] = None         # Hook Load
+    gas_units: Optional[float] = None             # Total Gas (background gas)
     formation: str = ""
     status: str = "drilling"     # drilling, tripping, circulating, connection
 
@@ -45,6 +45,11 @@ class DrillingDataPoint:
     anomaly_severity: Optional[str] = None       # normal, warning, high
     anomaly_flags: list = field(default_factory=list) # Contributing feature deviation flags
     model_version: Optional[str] = None          # Anomaly detection model version
+
+    # Historical replay fields (Phase 7)
+    historical_timestamp: Optional[float] = None # Historical log epoch timestamp
+    historical_datetime: Optional[str] = None    # ISO-8601 string from raw log
+    is_replay: bool = False                      # True if from historical replay
 
 
 class DrillingSimulator:
@@ -99,6 +104,8 @@ class DrillingSimulator:
         self._active_anomaly = None
         self._anomaly_countdown = 0
         self._connection_countdown = 0
+        self._paused = False
+        self._last_point: Optional[DrillingDataPoint] = None
 
     def _get_formation(self, depth: float) -> dict:
         """Returns the formation at the given depth."""
@@ -114,13 +121,15 @@ class DrillingSimulator:
                 return event
         return None
 
-    def _generate_point(self) -> DrillingDataPoint:
+    def _generate_point(self) -> Optional[DrillingDataPoint]:
         """Generates a single data point based on current state or historical replay source."""
         if self.source is not None:
             pt = self.source.get_next_point()
             if pt is not None:
                 self.current_depth = pt.depth_m
+                self._last_point = pt
                 return pt
+            return None
 
         fm = self._get_formation(self.current_depth)
         noise = lambda base, pct: base * (1 + random.gauss(0, pct))
@@ -197,7 +206,7 @@ class DrillingSimulator:
         ecd = round(max(mud_in + (flow / 1500.0) * 0.4, 0.0), 2)
         temp_c = round(35.0 + (self.current_depth / 100.0) * 2.2 + random.gauss(0, 0.3), 1)
 
-        return DrillingDataPoint(
+        pt = DrillingDataPoint(
             timestamp=time.time(),
             well_id=self.well_id,
             depth_m=round(self.current_depth, 2),
@@ -216,16 +225,42 @@ class DrillingSimulator:
             anomalies=anomalies,
             ecd=ecd,
             temperature_c=temp_c,
+            is_replay=False,
         )
+        self._last_point = pt
+        return pt
 
 
     async def stream(self) -> AsyncIterator[dict]:
         """Async generator yielding data points at configured interval."""
         self._running = True
-        while self._running and self.current_depth < self.target_depth:
+        while self._running:
+            if self.source is not None:
+                if not self.source.has_more():
+                    break
+            elif self.current_depth >= self.target_depth:
+                break
+
+            if self._paused:
+                await asyncio.sleep(0.1)  # Wait while paused
+                continue
+
             point = self._generate_point()
+            if point is None:
+                if self.source is not None and not self.source.has_more():
+                    break
+                await asyncio.sleep(0.1)
+                continue
+
             yield asdict(point)
-            await asyncio.sleep(self.interval_sec)
+
+            if self.source is not None and hasattr(self.source, "get_next_delta_sec"):
+                delay = self.source.get_next_delta_sec()
+                if self.interval_sec < 0.2:
+                    delay = min(delay, self.interval_sec)
+                await asyncio.sleep(delay)
+            else:
+                await asyncio.sleep(self.interval_sec)
         self._running = False
 
     @property
@@ -241,7 +276,24 @@ class DrillingSimulator:
         """Stops the simulator."""
         self._running = False
 
+    def pause(self):
+        """Pauses the simulator stream."""
+        self._paused = True
+
+    def resume(self):
+        """Resumes the simulator stream."""
+        self._paused = False
+
+    @property
+    def is_paused(self) -> bool:
+        return self._paused
+
     def get_snapshot(self) -> dict:
         """Returns a single data point (for polling endpoints)."""
-        return asdict(self._generate_point())
+        pt = self._generate_point()
+        if pt is not None:
+            return asdict(pt)
+        if self._last_point is not None:
+            return asdict(self._last_point)
+        return {}
 

@@ -23,6 +23,12 @@ import {
   stopSimulator,
   startReplay,
   createRealtimeWebSocket,
+  createRealtimeWebSocketWithReconnect,
+  replaySeek,
+  replayPause,
+  replayResume,
+  replaySpeed,
+  getReplayStatus,
   dismissAlert,
   predictLostCirculation,
   predictKick,
@@ -31,6 +37,8 @@ import {
   getWellPressureProfile,
   evaluateRisk,
   evaluateDepthCorridor,
+  type ConnectionStatus,
+  type RealtimeConnection,
 } from '@/lib/api';
 import {
   DrillingDataPoint,
@@ -49,6 +57,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 
 export default function RealTimePage() {
   const [running, setRunning] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('IDLE');
   const [wellId, setWellId] = useState('WL-442');
   const [targetDepth, setTargetDepth] = useState('3500');
   const [datasetMode, setDatasetMode] = useState<'synthetic' | 'volve'>('synthetic');
@@ -57,7 +66,13 @@ export default function RealTimePage() {
   const [snapshot, setSnapshot] = useState<DrillingDataPoint | null>(null);
   const [history, setHistory] = useState<DrillingDataPoint[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [replayPaused, setReplayPaused] = useState<boolean>(false);
+  const [replayPosition, setReplayPosition] = useState<number>(0);
+  const [replayTotal, setReplayTotal] = useState<number>(0);
+  const connectionRef = useRef<RealtimeConnection | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const lastCorridorDepthRef = useRef<number>(0);
 
   // Tab navigation: 'telemetry' | 'hazards' | 'corridor' | 'recommendations'
   const [activeTab, setActiveTab] = useState<'telemetry' | 'hazards' | 'corridor' | 'recommendations'>('telemetry');
@@ -74,6 +89,10 @@ export default function RealTimePage() {
 
   // Teardown WebSocket cleanly
   const closeWs = useCallback(() => {
+    if (connectionRef.current) {
+      connectionRef.current.disconnect();
+      connectionRef.current = null;
+    }
     if (wsRef.current) {
       wsRef.current.close();
       wsRef.current = null;
@@ -81,6 +100,20 @@ export default function RealTimePage() {
   }, []);
 
   useEffect(() => () => closeWs(), [closeWs]);
+
+  // Poll replay status when in replay mode
+  useEffect(() => {
+    if (!running || datasetMode !== 'volve') return;
+    const interval = setInterval(async () => {
+      try {
+        const status = await getReplayStatus();
+        if (status.current_position !== undefined) setReplayPosition(status.current_position);
+        if (status.total_records !== undefined) setReplayTotal(status.total_records);
+        if (status.is_paused !== undefined) setReplayPaused(status.is_paused);
+      } catch { /* silent */ }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [running, datasetMode]);
 
   // Load pressure profile and initial corridor when wellId changes
   useEffect(() => {
@@ -154,31 +187,53 @@ export default function RealTimePage() {
         top_factors: combinedFactors,
       });
       if (central) setCentralRisk(central);
+
+      // Ahead-of-bit corridor update on depth movement >= 5m (Phase 8)
+      if (Math.abs(pt.depth_m - lastCorridorDepthRef.current) >= 5.0) {
+        lastCorridorDepthRef.current = pt.depth_m;
+        evaluateDepthCorridor({
+          active_well_id: wellId,
+          current_depth_m: pt.depth_m,
+          lookahead_m: 100,
+          formation: pt.formation || 'Tipam Sandstone',
+        }).then((corr) => {
+          if (corr) setCorridorResult(corr);
+        }).catch(() => {});
+      }
     } catch (e) {
       console.error('Hazard evaluation error:', e);
     } finally {
       setRiskEvaluating(false);
     }
-  }, []);
+  }, [wellId]);
 
   const handleStart = async () => {
-    if (datasetMode === 'volve') {
-      const res = await startReplay({
-        well_id: wellId,
-        source_dataset: 'volve',
-        playback_speed: playbackSpeed,
-      });
-      setIsFixtureData(res.is_fixture_data);
-    } else {
-      await startSimulator({ well_id: wellId, target_depth: parseFloat(targetDepth) });
-      setIsFixtureData(false);
+    setStartError(null);
+    try {
+      if (datasetMode === 'volve') {
+        const res = await startReplay({
+          well_id: wellId,
+          source_dataset: 'volve',
+          playback_speed: playbackSpeed,
+        });
+        setIsFixtureData(res.is_fixture_data);
+      } else {
+        await startSimulator({ well_id: wellId, target_depth: parseFloat(targetDepth) });
+        setIsFixtureData(false);
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to start session. Please ensure the backend is running.';
+      setStartError(msg);
+      return;
     }
+
     setRunning(true);
     setHistory([]);
+    setConnectionStatus('CONNECTING');
 
     closeWs();
     let counter = 0;
-    wsRef.current = createRealtimeWebSocket(
+    connectionRef.current = createRealtimeWebSocketWithReconnect(
       (msg) => {
         if (msg.data) {
           setSnapshot(msg.data);
@@ -194,15 +249,20 @@ export default function RealTimePage() {
           setAlerts(msg.alerts);
         }
       },
-      (err) => console.error('WS error:', err),
-      () => setRunning(false)
+      (status) => {
+        setConnectionStatus(status);
+        if (status === 'DISCONNECTED') setRunning(false);
+      },
+      { isReplay: datasetMode === 'volve' }
     );
   };
 
   const handleStop = async () => {
     closeWs();
-    await stopSimulator();
+    try { await stopSimulator(); } catch { /* ignore */ }
     setRunning(false);
+    setConnectionStatus('IDLE');
+    setReplayPaused(false);
   };
 
   const handleDismiss = async (alertId: string) => {
@@ -236,6 +296,135 @@ export default function RealTimePage() {
           onStop={handleStop}
           isFixtureData={isFixtureData}
         />
+
+        {/* Connection Status Badge */}
+        <div className="flex items-center gap-3">
+          {connectionStatus === 'LIVE' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-900/40 border border-green-700 text-green-400 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+              LIVE TELEMETRY
+            </div>
+          )}
+          {connectionStatus === 'REPLAY' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-blue-900/40 border border-blue-700 text-blue-400 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+              REPLAY ACTIVE
+              {replayTotal > 0 && (
+                <span className="text-blue-300 ml-1">
+                  ({replayPosition}/{replayTotal})
+                </span>
+              )}
+            </div>
+          )}
+          {connectionStatus === 'DISCONNECTED' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-red-900/40 border border-red-700 text-red-400 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-red-400" />
+              DISCONNECTED
+            </div>
+          )}
+          {connectionStatus === 'RECONNECTING' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-900/40 border border-yellow-700 text-yellow-400 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-yellow-400 animate-ping" />
+              RECONNECTING...
+            </div>
+          )}
+          {connectionStatus === 'CONNECTING' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-slate-400 animate-ping" />
+              CONNECTING...
+            </div>
+          )}
+          {connectionStatus === 'IDLE' && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-500 text-xs">
+              IDLE — Ready to start session
+            </div>
+          )}
+        </div>
+
+        {/* Start Error Banner */}
+        {startError && (
+          <div className="flex items-center gap-2 px-4 py-2 bg-red-900/30 border border-red-700 rounded-lg text-red-300 text-sm">
+            <span className="font-bold">Error:</span> {startError}
+            <button onClick={() => setStartError(null)} className="ml-auto text-red-400 hover:text-red-200">✕</button>
+          </div>
+        )}
+
+        {/* Replay Scrubber Controls (Volve mode only) */}
+        {running && datasetMode === 'volve' && (
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-slate-900/80 border border-slate-700 rounded-lg">
+            <span className="text-xs text-blue-400 font-bold uppercase tracking-wider">Replay Control</span>
+            <button
+              onClick={async () => {
+                try {
+                  if (replayPaused) {
+                    await replayResume();
+                    setReplayPaused(false);
+                  } else {
+                    await replayPause();
+                    setReplayPaused(true);
+                  }
+                } catch { /* ignore */ }
+              }}
+              className="px-3 py-1 rounded text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition-colors"
+            >
+              {replayPaused ? 'Resume' : 'Pause'}
+            </button>
+            {/* Speed selector */}
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <span>Speed:</span>
+              <select
+                value={playbackSpeed}
+                onChange={async (e) => {
+                  const s = parseFloat(e.target.value);
+                  setPlaybackSpeed(s);
+                  try { await replaySpeed(s); } catch { /* ignore */ }
+                }}
+                className="px-2 py-1 rounded text-xs bg-slate-800 text-white border border-slate-600 focus:outline-none"
+              >
+                {[0.25, 0.5, 1, 2, 5, 10].map((s) => (
+                  <option key={s} value={s}>{s}x</option>
+                ))}
+              </select>
+            </div>
+            {/* Progress bar */}
+            {replayTotal > 0 && (
+              <div className="flex items-center gap-2 flex-1 min-w-[140px]">
+                <span className="text-xs text-slate-400">{replayPosition}</span>
+                <div className="flex-1 h-2 bg-slate-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 transition-all duration-300"
+                    style={{ width: `${Math.min(100, (replayPosition / Math.max(replayTotal, 1)) * 100)}%` }}
+                  />
+                </div>
+                <span className="text-xs text-slate-400">{replayTotal}</span>
+              </div>
+            )}
+            {/* Seek to depth input */}
+            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+              <span>Seek Depth:</span>
+              <input
+                type="number"
+                className="w-20 px-2 py-1 text-xs rounded bg-slate-800 border border-slate-600 text-white focus:outline-none"
+                placeholder="meters"
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter') {
+                    const depth = parseFloat((e.target as HTMLInputElement).value);
+                    if (!isNaN(depth)) {
+                      try { await replaySeek({ depth_m: depth }); } catch { /* ignore */ }
+                    }
+                  }
+                }}
+              />
+            </div>
+            {/* Historical Log Time display */}
+            {snapshot?.historical_datetime && (
+              <div className="flex items-center gap-1.5 text-xs text-slate-400 border-l border-slate-700 pl-3">
+                <span className="text-slate-500">Log Time:</span>
+                <span className="font-mono text-cyan-400 font-semibold">{snapshot.historical_datetime}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Tab Selection Navigation */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -304,7 +493,19 @@ export default function RealTimePage() {
 
         {/* TAB 1: Live Telemetry & Rig Dynamics */}
         {activeTab === 'telemetry' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="flex flex-col gap-6">
+            {!snapshot && connectionStatus === 'IDLE' && (
+              <div className="flex flex-col items-center justify-center py-12 px-4 rounded-xl bg-slate-900/50 border border-slate-800 text-center">
+                <div className="w-12 h-12 rounded-full bg-blue-900/30 border border-blue-700/50 flex items-center justify-center text-blue-400 mb-3">
+                  <Gauge className="w-6 h-6" />
+                </div>
+                <h3 className="text-sm font-semibold text-slate-200 mb-1">No Active Telemetry Stream</h3>
+                <p className="text-slate-400 text-xs max-w-md">
+                  Configure simulation parameters or Volve replay above, then click Start to initiate live sensor streaming.
+                </p>
+              </div>
+            )}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 flex flex-col gap-6">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 <GaugeCard title="ROP" value={snapshot?.rop_m_hr ?? 0} unit="m/hr" min={0} max={50} warnLevel={40} criticalLevel={45} />
@@ -352,6 +553,7 @@ export default function RealTimePage() {
                 </CardBody>
               </Card>
             </div>
+          </div>
           </div>
         )}
 

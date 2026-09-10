@@ -1,4 +1,4 @@
-﻿"""Deterministic Engineering Rules Layer for Drilling Mitigation.
+"""Deterministic Engineering Rules Layer for Drilling Mitigation.
 
 Provides standard, physics-based operational guidance compliant with API RP 59,
 IADC drilling manual, and established well-engineering practices.
@@ -20,18 +20,22 @@ def get_engineering_rules_for_hazard(
     risk_context: Optional[Dict[str, Any]] = None
 ) -> List[RecommendationItem]:
     """Evaluates deterministic engineering rules based on hazard class and severity."""
-    ht = hazard_type.strip().lower()
+    ht = (hazard_type or "all").strip().lower()
     sev = (severity or "moderate").strip().lower()
     rules: List[RecommendationItem] = []
 
+    check_all = ht in ["all", "any", "multiple", ""]
+
     # ──────────────────────────────────────────────────────────────────────────
-    # 1. KICK / WELL CONTROL RULES
+    # 1. KICK / WELL CONTROL RULES (API RP 59)
     # ──────────────────────────────────────────────────────────────────────────
-    if ht in ["kick", "gas_influx", "well_control"]:
+    if check_all or ht in ["kick", "gas_influx", "well_control"]:
         # Mandatory Level 1 Well Control Rule
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-KICK-001",
+                rule_id="RULE-KICK-001",
+                title="Execute Mandatory Space-Out and Hard Shut-In Procedure",
                 hazard_type="kick",
                 priority="critical",
                 action="Execute Mandatory Space-Out and Hard Shut-In Procedure",
@@ -44,6 +48,10 @@ def get_engineering_rules_for_hazard(
                 confidence=1.0,
                 ranking_score=1.0,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="API RP 59",
+                source_reference="API RP 59 Section 4.2 - Well Control Procedures",
+                confidence_basis=["API RP 59 Standard Shut-In Procedure", "Certified Well Control Protocol"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 50.0),
                 applicable_depth_to_m=current_depth_m + 50.0,
                 formation=formation,
@@ -59,6 +67,8 @@ def get_engineering_rules_for_hazard(
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-KICK-002",
+                rule_id="RULE-KICK-002",
+                title="Calculate Kill Mud Weight (KMW) using Stabilized SIDPP",
                 hazard_type="kick",
                 priority="high",
                 action="Calculate Kill Mud Weight (KMW) using Stabilized SIDPP",
@@ -69,6 +79,10 @@ def get_engineering_rules_for_hazard(
                 confidence=0.95,
                 ranking_score=0.90,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="API RP 59",
+                source_reference="API RP 59 Section 5.1 - Kill Sheet Computations",
+                confidence_basis=["Standard Well Control Formula", "Deterministic Pressure Balance"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 100.0),
                 applicable_depth_to_m=current_depth_m + 100.0,
                 formation=formation,
@@ -80,13 +94,15 @@ def get_engineering_rules_for_hazard(
         )
 
     # ──────────────────────────────────────────────────────────────────────────
-    # 2. LOST CIRCULATION RULES
+    # 2. LOST CIRCULATION RULES (API RP 13D / IADC)
     # ──────────────────────────────────────────────────────────────────────────
-    elif ht in ["loss_circulation", "lost_circulation"]:
-        if sev in ["severe", "total"]:
+    if check_all or ht in ["loss_circulation", "lost_circulation"]:
+        if check_all or sev in ["severe", "total"]:
             rules.append(
                 RecommendationItem(
                     recommendation_id="RULE-LOSS-001",
+                    rule_id="RULE-LOSS-001",
+                    title="Halt Drilling Ahead and Pull Bit into Casing Shoe / Safe Zone",
                     hazard_type="loss_circulation",
                     priority="critical",
                     action="Immediately Halt Drilling Ahead and Pull Bit into Casing Shoe / Safe Zone",
@@ -98,6 +114,10 @@ def get_engineering_rules_for_hazard(
                     confidence=1.0,
                     ranking_score=0.95,
                     source_type="ENGINEERING_RULE",
+                    provenance="ENGINEERING_SOP",
+                    source="API RP 13D",
+                    source_reference="API RP 13D / IADC Lost Circulation Mitigation Manual",
+                    confidence_basis=["API RP 13D Loss Management Protocol", "Hydrostatic Head Preservation Standard"],
                     applicable_depth_from_m=max(0.0, current_depth_m - 200.0),
                     applicable_depth_to_m=current_depth_m + 50.0,
                     formation=formation,
@@ -111,6 +131,8 @@ def get_engineering_rules_for_hazard(
             rules.append(
                 RecommendationItem(
                     recommendation_id="RULE-LOSS-002",
+                    rule_id="RULE-LOSS-002",
+                    title="Spot Engineered Coarse LCM Pill across Loss Interval",
                     hazard_type="loss_circulation",
                     priority="high",
                     action="Spot Engineered Coarse LCM Pill (40-60 bbl) or Hesitation Squeeze",
@@ -122,6 +144,10 @@ def get_engineering_rules_for_hazard(
                     confidence=0.92,
                     ranking_score=0.88,
                     source_type="ENGINEERING_RULE",
+                    provenance="ENGINEERING_SOP",
+                    source="IADC Guidance",
+                    source_reference="IADC Drilling Manual - Lost Circulation Squeeze Procedures",
+                    confidence_basis=["IADC Loss Control Best Practice", "Engineered Bridging Blend Specification"],
                     applicable_depth_from_m=max(0.0, current_depth_m - 100.0),
                     applicable_depth_to_m=current_depth_m + 50.0,
                     formation=formation,
@@ -130,11 +156,12 @@ def get_engineering_rules_for_hazard(
                     ]
                 )
             )
-        else:
-            # Seepage or partial losses
+        if check_all or sev in ["minor", "moderate"]:
             rules.append(
                 RecommendationItem(
                     recommendation_id="RULE-LOSS-003",
+                    rule_id="RULE-LOSS-003",
+                    title="Pre-Treat Active System with Sized Calcium Carbonate",
                     hazard_type="loss_circulation",
                     priority="medium",
                     action="Pre-Treat Active System with Sized Calcium Carbonate (20-30 ppb)",
@@ -145,6 +172,10 @@ def get_engineering_rules_for_hazard(
                     confidence=0.90,
                     ranking_score=0.82,
                     source_type="ENGINEERING_RULE",
+                    provenance="ENGINEERING_SOP",
+                    source="API RP 13D",
+                    source_reference="API RP 13D Section 6 - Bridging Agent Maintenance",
+                    confidence_basis=["API RP 13D Bridging Protocol", "Continuous Seepage Control"],
                     applicable_depth_from_m=max(0.0, current_depth_m - 100.0),
                     applicable_depth_to_m=current_depth_m + 100.0,
                     formation=formation,
@@ -153,12 +184,14 @@ def get_engineering_rules_for_hazard(
             )
 
     # ──────────────────────────────────────────────────────────────────────────
-    # 3. STUCK PIPE RULES
+    # 3. STUCK PIPE RULES (IADC Stuck Pipe Manual)
     # ──────────────────────────────────────────────────────────────────────────
-    elif ht in ["stuck_pipe", "pipe_stuck"]:
+    if check_all or ht in ["stuck_pipe", "pipe_stuck"]:
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-STUCK-001",
+                rule_id="RULE-STUCK-001",
+                title="Identify Sticking Mechanism and Apply Opposite Direction Jarring",
                 hazard_type="stuck_pipe",
                 priority="critical",
                 action="Identify Sticking Mechanism and Apply Opposite Direction Jarring",
@@ -170,6 +203,10 @@ def get_engineering_rules_for_hazard(
                 confidence=0.95,
                 ranking_score=0.92,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="IADC Guidance",
+                source_reference="IADC Stuck Pipe Prevention & Freeing Guidelines",
+                confidence_basis=["IADC Primary Freeing Protocol", "Drillstring Mechanics Limits"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 150.0),
                 applicable_depth_to_m=current_depth_m + 50.0,
                 formation=formation,
@@ -181,6 +218,8 @@ def get_engineering_rules_for_hazard(
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-STUCK-002",
+                rule_id="RULE-STUCK-002",
+                title="Spot Pipe-Freeing Soak Pill across Stuck Interval",
                 hazard_type="stuck_pipe",
                 priority="high",
                 action="Spot Pipe-Freeing Soak Pill across Stuck Interval",
@@ -192,6 +231,10 @@ def get_engineering_rules_for_hazard(
                 confidence=0.88,
                 ranking_score=0.84,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="IADC Guidance",
+                source_reference="IADC Differential Sticking Remediation Protocol",
+                confidence_basis=["IADC Chemical Soak Procedure", "Differential Pressure Release"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 100.0),
                 applicable_depth_to_m=current_depth_m + 50.0,
                 formation=formation,
@@ -202,12 +245,47 @@ def get_engineering_rules_for_hazard(
         )
 
     # ──────────────────────────────────────────────────────────────────────────
-    # 4. WELLBORE INSTABILITY / PACK-OFF RULES
+    # 4. HIGH TORQUE / TIGHT HOLE RULES (IADC Drilling Manual)
     # ──────────────────────────────────────────────────────────────────────────
-    elif ht in ["wellbore_instability", "tight_hole", "high_torque"]:
+    if check_all or ht in ["high_torque", "tight_hole"]:
+        rules.append(
+            RecommendationItem(
+                recommendation_id="RULE-TORQUE-001",
+                rule_id="RULE-TORQUE-001",
+                title="Condition Mud Lubricity and Conduct Controlled Wiper Trip",
+                hazard_type="high_torque",
+                priority="high",
+                action="Condition Mud Lubricity and Conduct Controlled Wiper Trip",
+                rationale=(
+                    "When rotational torque exceeds baseline trends by >30% or drag increases during connections: "
+                    "Condition drilling fluid with specialized boundary lubricants, verify hole cleaning efficiency "
+                    "via tandem high-vis / low-vis sweeps, and conduct a short wiper trip back into the casing shoe."
+                ),
+                confidence=0.90,
+                ranking_score=0.83,
+                source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="IADC Guidance",
+                source_reference="IADC Torque & Drag Management Manual",
+                confidence_basis=["IADC Hole Cleaning Protocol", "Lubricity Conditioning Standard"],
+                applicable_depth_from_m=max(0.0, current_depth_m - 100.0),
+                applicable_depth_to_m=current_depth_m + 50.0,
+                formation=formation,
+                warnings=[
+                    "Monitor standpipe pressure during wiper trip to detect any early pack-off indicators."
+                ]
+            )
+        )
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # 5. WELLBORE INSTABILITY / PACK-OFF RULES
+    # ──────────────────────────────────────────────────────────────────────────
+    if check_all or ht in ["wellbore_instability", "tight_hole", "high_torque"]:
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-INSTAB-001",
+                rule_id="RULE-INSTAB-001",
+                title="Optimize Mud Weight within Safe Window and Limit Tripping Speeds",
                 hazard_type="wellbore_instability",
                 priority="high",
                 action="Optimize Mud Weight within Safe Window and Limit Tripping Speeds",
@@ -219,6 +297,10 @@ def get_engineering_rules_for_hazard(
                 confidence=0.90,
                 ranking_score=0.85,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="API RP 13B-1",
+                source_reference="API RP 13B-1 / IADC Wellbore Stability Standards",
+                confidence_basis=["Wellbore Stability Envelope Protocol", "Surge/Swab Minimization"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 200.0),
                 applicable_depth_to_m=current_depth_m + 100.0,
                 formation=formation,
@@ -229,12 +311,14 @@ def get_engineering_rules_for_hazard(
         )
 
     # ──────────────────────────────────────────────────────────────────────────
-    # 5. CEMENT / CASING INTEGRITY RULES
+    # 6. CEMENT / CASING INTEGRITY RULES
     # ──────────────────────────────────────────────────────────────────────────
-    elif ht in ["cement_failure", "casing_problem"]:
+    if check_all or ht in ["cement_failure", "casing_problem"]:
         rules.append(
             RecommendationItem(
                 recommendation_id="RULE-CEMENT-001",
+                rule_id="RULE-CEMENT-001",
+                title="Verify Shoe Pressure Integrity with Leak-Off Test (LOT/FIT)",
                 hazard_type="cement_failure",
                 priority="high",
                 action="Verify Shoe Pressure Integrity with Leak-Off Test (LOT/FIT)",
@@ -246,6 +330,10 @@ def get_engineering_rules_for_hazard(
                 confidence=0.92,
                 ranking_score=0.88,
                 source_type="ENGINEERING_RULE",
+                provenance="ENGINEERING_SOP",
+                source="API Spec 10A",
+                source_reference="API Spec 10A / Well Integrity Verification Standards",
+                confidence_basis=["API Spec 10A Casing Shoe Integrity Standard"],
                 applicable_depth_from_m=max(0.0, current_depth_m - 50.0),
                 applicable_depth_to_m=current_depth_m + 50.0,
                 formation=formation,

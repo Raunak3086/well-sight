@@ -45,8 +45,11 @@ services:
       - RATE_LIMIT_ADMIN=30/minute
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
     volumes:
       - app_data:/app/data
+      - model_artifacts:/app/data/models
     depends_on:
       neo4j:
         condition: service_healthy
@@ -68,7 +71,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     depends_on:
       backend:
         condition: service_healthy
@@ -85,6 +88,7 @@ volumes:
   neo4j_data:
   neo4j_logs:
   app_data:
+  model_artifacts:
 
 networks:
   nwis-net:

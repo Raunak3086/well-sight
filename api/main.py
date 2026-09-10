@@ -45,7 +45,7 @@ from auth.models import UserCreate, UserUpdate, PasswordChangeRequest, UserRespo
 from auth.seed import seed_demo_users
 from auth.audit import init_audit_db, log_audit_event, get_audit_logs
 from api.rate_limiter import RateLimiter
-from api.metrics import record_request, get_metrics_summary
+from api.metrics import record_request, get_metrics_summary, record_ws_clients
 from utils.llm_client import client, MODEL
 from realtime.simulator import DrillingSimulator
 from realtime.alert_engine import AlertEngine
@@ -72,10 +72,23 @@ from ml.stuck_pipe import get_stuck_pipe_engine, StuckPipeRiskEngine, StuckPipeR
 from ml.pressure import get_pressure_engine, PressureEngine, PressurePredictionResult, PressureProfile
 from ml.explainability import SHAPExplainer, FeatureExplanation
 from risk import get_central_risk_engine, CentralRiskEngine, CentralRiskResult, DepthCorridorResult
+from demo import (
+    SIHDemoStateMachine,
+    DemoStateEnum,
+    DemoStateResponse,
+    get_demo_state_machine,
+    reset_demo_state_machine,
+)
 import re
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_log_level = os.environ.get("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(
+    level=getattr(logging, _log_level, logging.INFO),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%SZ",
+)
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
 ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".csv"}
 
@@ -133,6 +146,10 @@ OPENAPI_TAGS = [
     {
         "name": "Recommendations & Mitigation",
         "description": "Grounded operational guidance synthesizing empirical offset well evidence (HISTORICAL_DDR) with deterministic API RP 59 / IADC engineering rules (ENGINEERING_RULE).",
+    },
+    {
+        "name": "SIH Presentation & Jury Demo",
+        "description": "Deterministic 10-state demo workflow engine and decision-support simulation for SIH 2026 jury presentations.",
     },
 ]
 
@@ -240,6 +257,22 @@ def _init_auth():
     init_audit_db()
 
 
+@app.on_event("startup")
+def _preload_models():
+    """Pre-load ML models at startup to avoid cold-start latency on first request."""
+    try:
+        global _anomaly_detector
+        _anomaly_detector = DrillingAnomalyDetector.load_or_train()
+        logger.info("Anomaly detector pre-loaded: version=%s", getattr(_anomaly_detector, 'model_version', 'unknown'))
+    except Exception as exc:
+        logger.warning("Anomaly detector pre-load failed (will retry on first request): %s", exc)
+    try:
+        if '_connection_manager' in globals() and _connection_manager is not None:
+            _connection_manager.start_heartbeat()
+    except Exception:
+        pass
+
+
 def set_pipeline_status(doc_id: str, status: dict) -> None:
     """Update cache and durable status together."""
     persisted = job_store.set(doc_id, status)
@@ -313,18 +346,18 @@ class LithologyPredictionResponse(BaseModel):
 
 def pipeline_task(file_path: str, doc_id: str):
     """Background task to run full ingestion pipeline on a new document."""
-    print(f"[Pipeline] Starting for {file_path}")
+    logger.info("[Pipeline] Starting for %s", file_path)
     set_pipeline_status(doc_id, {"status": "processing", "stage": "Parsing Document", "progress": 0.1})
     structured_dir = os.path.join(BASE_DIR, "data", "structured")
 
     try:
         raw_res = process_document(file_path)
     except Exception as e:
-        print(f"[Pipeline] FAILED at ingestion stage: {e}")
+        logger.error("[Pipeline] FAILED at ingestion stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "Parsing Document", "error": f"Ingestion stage failed: {e}", "progress": 0.0})
         return
     if not raw_res:
-        print("[Pipeline] FAILED: process_document returned None.")
+        logger.error("[Pipeline] FAILED: process_document returned None.")
         set_pipeline_status(doc_id, {"status": "error", "stage": "Parsing Document", "error": "process_document returned None.", "progress": 0.0})
         return
 
@@ -335,11 +368,11 @@ def pipeline_task(file_path: str, doc_id: str):
     try:
         struct_res = process_raw_json(raw_path, output_dir=structured_dir)
     except Exception as e:
-        print(f"[Pipeline] FAILED at LLM extraction stage: {e}")
+        logger.error("[Pipeline] FAILED at LLM extraction stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "LLM Data Extraction", "error": f"LLM extraction failed: {e}", "progress": 0.3})
         return
     if not struct_res:
-        print("[Pipeline] FAILED: LLM extraction returned None.")
+        logger.error("[Pipeline] FAILED: LLM extraction returned None.")
         set_pipeline_status(doc_id, {"status": "error", "stage": "LLM Data Extraction", "error": "LLM extraction returned None.", "progress": 0.3})
         return
 
@@ -347,21 +380,21 @@ def pipeline_task(file_path: str, doc_id: str):
     try:
         load_well_to_graph(struct_res)
     except Exception as e:
-        print(f"[Pipeline] FAILED at graph loading stage: {e}")
+        logger.error("[Pipeline] FAILED at graph loading stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "Loading to Graph DB", "error": f"Graph loading failed: {e}", "progress": 0.5})
         return
 
     try:
         compute_offset_edges()
     except Exception as e:
-        print(f"[Pipeline] FAILED at offset edges stage: {e}")
+        logger.error("[Pipeline] FAILED at offset edges stage: %s", e)
 
     set_pipeline_status(doc_id, {"status": "indexing", "stage": "Updating Vector Index", "progress": 0.7})
     try:
         build_index_from_structured(directory=structured_dir)
         search_index.load()
     except Exception as e:
-        print(f"[Pipeline] FAILED at FAISS index stage: {e}")
+        logger.error("[Pipeline] FAILED at FAISS index stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "Updating Vector Index", "error": f"FAISS indexing failed: {e}", "progress": 0.7})
         return
 
@@ -373,14 +406,14 @@ def pipeline_task(file_path: str, doc_id: str):
             from ml.ensemble import train_ensemble
             train_ensemble()
         except Exception as e:
-            print(f"[Pipeline] Ensemble training failed (non-fatal): {e}")
+            logger.warning("[Pipeline] Ensemble training failed (non-fatal): %s", e)
     except Exception as e:
-        print(f"[Pipeline] FAILED at ML training stage: {e}")
+        logger.error("[Pipeline] FAILED at ML training stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9})
         return
 
     set_pipeline_status(doc_id, {"status": "done", "stage": "Pipeline Complete", "progress": 1.0})
-    print(f"[Pipeline] Finished for {file_path}")
+    logger.info("[Pipeline] Finished for %s", file_path)
 
 
 # ── Standard OpenAPI Response Schemas ────────────────────────────────────────
@@ -645,6 +678,7 @@ def list_active_wells(_user: dict = Depends(get_current_user)):
     from data_foundation.master_schema import load_wells_master
     
     wells = []
+    driver = None
     try:
         driver = get_driver()
         with driver.session() as session:
@@ -660,9 +694,14 @@ def list_active_wells(_user: dict = Depends(get_current_user)):
             result = session.run(query)
             for r in result:
                 wells.append(r.data())
-        driver.close()
     except Exception:
         pass
+    finally:
+        if driver:
+            try:
+                driver.close()
+            except Exception:
+                pass
 
     if not wells:
         df = load_wells_master()
@@ -1410,6 +1449,28 @@ def generate_recommendations_endpoint(
         raise HTTPException(status_code=500, detail=f"Recommendation engine error: {exc}")
 
 
+@app.post(
+    "/recommendations",
+    tags=["Recommendations & Mitigation"],
+    summary="Get Multi-Tier Grounded Recommendations [Phase 9]",
+    description="Authenticated endpoint. Evaluates active well depth, formation, and hazard indicators to generate multi-tier recommendations separated by provenance: [HISTORICAL DDR EVIDENCE], [ENGINEERING SOP], and [ML PREDICTIVE GUIDANCE].",
+    responses=COMMON_AUTH_RESPONSES,
+    response_model=RecommendationResponse,
+)
+def get_recommendations_endpoint(
+    req: RecommendationRequest,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
+    """Phase 9 multi-tier recommendation endpoint."""
+    try:
+        engine = get_recommendation_engine()
+        return engine.generate_recommendations(req)
+    except Exception as exc:
+        logger.error(f"Recommendation generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Recommendation engine error: {exc}")
+
+
 # ── Existing endpoints (backward compatible) ────────────────────────────────
 
 @app.post(
@@ -1471,7 +1532,98 @@ def predict_lithology_endpoint(
 # ─────────────────────────────────────────────────────────────────────────────
 # REAL-TIME DRILLING SIMULATION & ALERTS
 # Fulfills PS-26121 requirement (vi): real-time alerts & recommendations
-# ─────────────────────────────────────────────────────────────────────────────
+# ── WebSocket Connection Manager (Phase 6F) ────────────────────────────────
+
+class ConnectionManager:
+    """Manages multiple WebSocket connections with fan-out and per-client queues.
+    
+    Broadcasts telemetry to all connected clients independently.
+    Slow clients do not block fast clients — bounded queue per client.
+    """
+    
+    QUEUE_SIZE = 10  # Max backlogged messages per client
+    HEARTBEAT_INTERVAL = 30  # Seconds between ping frames
+    
+    def __init__(self):
+        self._connections: dict[int, tuple[WebSocket, asyncio.Queue]] = {}
+        self._lock = asyncio.Lock()
+        self._next_id = 0
+        self._heartbeat_task: Optional[asyncio.Task] = None
+    
+    async def connect(self, websocket: WebSocket) -> int:
+        """Registers a new WebSocket connection. Returns connection ID."""
+        await websocket.accept()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=self.QUEUE_SIZE)
+        async with self._lock:
+            conn_id = self._next_id
+            self._next_id += 1
+            self._connections[conn_id] = (websocket, queue)
+            client_count = len(self._connections)
+        record_ws_clients(client_count)
+        logger.info("WebSocket client %d connected (total: %d)", conn_id, client_count)
+        return conn_id
+    
+    async def disconnect(self, conn_id: int):
+        """Removes and cleans up a WebSocket connection."""
+        async with self._lock:
+            if conn_id in self._connections:
+                del self._connections[conn_id]
+            client_count = len(self._connections)
+        record_ws_clients(client_count)
+        logger.info("WebSocket client %d disconnected (remaining: %d)", conn_id, client_count)
+    
+    async def broadcast(self, message: dict):
+        """Puts message on each client's queue. Drops if queue full (backpressure)."""
+        async with self._lock:
+            conns = list(self._connections.values())
+        for _ws, queue in conns:
+            try:
+                queue.put_nowait(message)
+            except asyncio.QueueFull:
+                pass  # Slow client — drop this frame for backpressure
+    
+    async def client_sender(self, conn_id: int):
+        """Drains a client's queue and sends messages. Runs as a task per connection."""
+        while True:
+            async with self._lock:
+                if conn_id not in self._connections:
+                    break
+                ws, queue = self._connections[conn_id]
+            try:
+                message = await queue.get()
+                if message is None:  # Sentinel: stop
+                    break
+                await ws.send_json(message)
+            except Exception as exc:
+                logger.warning("WebSocket send error for client %d: %s", conn_id, exc)
+                break
+        await self.disconnect(conn_id)
+    
+    async def _heartbeat_loop(self):
+        """Sends periodic ping to all clients to keep connections alive."""
+        while True:
+            await asyncio.sleep(self.HEARTBEAT_INTERVAL)
+            async with self._lock:
+                conns = list(self._connections.items())
+            for conn_id, (ws, _queue) in conns:
+                try:
+                    await ws.send_json({"type": "heartbeat", "ts": time.time()})
+                except Exception:
+                    await self.disconnect(conn_id)
+    
+    def start_heartbeat(self):
+        """Starts the background heartbeat task."""
+        if self._heartbeat_task is None or self._heartbeat_task.done():
+            self._heartbeat_task = asyncio.create_task(self._heartbeat_loop())
+    
+    @property
+    def client_count(self) -> int:
+        return len(self._connections)
+
+
+_connection_manager = ConnectionManager()
+_is_broadcasting: bool = False
+_broadcaster_lock = asyncio.Lock()
 
 # Global simulator, alert engine, rolling feature engine, and anomaly detector instances
 _simulator: Optional[DrillingSimulator] = None
@@ -1573,7 +1725,7 @@ def start_simulator(config: SimulatorConfig, _user: dict = Depends(require_role(
             }
             _alert_engine = AlertEngine(offset_baselines=baselines)
         except Exception as e:
-            print(f"Warning: Could not load offset baselines: {e}")
+            logger.warning("Could not load offset baselines: %s", e)
             _alert_engine = AlertEngine()
 
     log_audit_event(
@@ -1636,8 +1788,8 @@ def start_replay(config: ReplayConfig, _user: dict = Depends(require_role("admin
     global _simulator, _alert_engine, _rolling_engine
     _rolling_engine.reset()
 
-    speed = max(1.0, min(config.playback_speed, 10.0))
-    interval_sec = max(0.1, 2.0 / speed)
+    speed = max(0.25, min(config.playback_speed, 10.0))
+    interval_sec = max(0.05, 2.0 / speed)
 
     if config.source_dataset.lower() == "volve":
         source = VolveTelemetrySource(
@@ -1696,6 +1848,137 @@ def start_replay(config: ReplayConfig, _user: dict = Depends(require_role("admin
     }
 
 
+class ReplaySeekRequest(BaseModel):
+    position: Optional[int] = None    # Seek by record index
+    depth_m: Optional[float] = None   # Seek by depth in meters (preferred for drilling)
+
+
+@app.post(
+    "/realtime/replay/seek",
+    tags=["Realtime Operations"],
+    summary="Seek Replay to Position [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Seeks the historical telemetry replay to a specific record position or depth.",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
+def replay_seek(
+    req: ReplaySeekRequest,
+    _user: dict = Depends(require_role("admin", "engineer")),
+):
+    """Seeks replay to a specific position or depth."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="No replay active. POST /realtime/replay/start first.")
+    source = getattr(_simulator, "source", None)
+    if source is None:
+        raise HTTPException(status_code=400, detail="Seek is only supported for historical replay sources.")
+    if req.depth_m is not None and hasattr(source, 'seek_to_depth'):
+        success = source.seek_to_depth(req.depth_m)
+        if success:
+            _alert_engine.invalidate_corridor_cache()
+        return {"status": "seeked", "type": "depth", "depth_m": req.depth_m, "position": source.current_position if success else -1, "success": success}
+    elif req.position is not None:
+        success = source.seek(req.position)
+        if success:
+            _alert_engine.invalidate_corridor_cache()
+        return {"status": "seeked", "type": "position", "position": source.current_position if success else -1, "success": success}
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'position' (record index) or 'depth_m'.")
+
+
+@app.post(
+    "/realtime/replay/pause",
+    tags=["Realtime Operations"],
+    summary="Pause Replay [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Pauses the current historical telemetry replay without losing position.",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
+def replay_pause(_user: dict = Depends(require_role("admin", "engineer"))):
+    """Pauses the current replay."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="No replay active.")
+    _simulator.pause()
+    source = getattr(_simulator, "source", None)
+    if source and hasattr(source, 'pause'):
+        source.pause()
+    return {"status": "paused"}
+
+
+@app.post(
+    "/realtime/replay/resume",
+    tags=["Realtime Operations"],
+    summary="Resume Replay [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Resumes a paused historical telemetry replay from its current position.",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
+def replay_resume(_user: dict = Depends(require_role("admin", "engineer"))):
+    """Resumes a paused replay."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="No replay active.")
+    _simulator.resume()
+    source = getattr(_simulator, "source", None)
+    if source and hasattr(source, 'resume'):
+        source.resume()
+    return {"status": "resumed"}
+
+
+class ReplaySpeedRequest(BaseModel):
+    playback_speed: float  # 0.25, 0.5, 1.0, 2.0, 5.0, 10.0
+
+
+@app.post(
+    "/realtime/replay/speed",
+    tags=["Realtime Operations"],
+    summary="Change Replay Speed [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Changes the playback speed multiplier of the active replay (0.25x to 10x).",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
+def replay_speed(
+    req: ReplaySpeedRequest,
+    _user: dict = Depends(require_role("admin", "engineer")),
+):
+    """Changes replay playback speed."""
+    if not _simulator:
+        raise HTTPException(status_code=400, detail="No replay active.")
+    speed = max(0.25, min(req.playback_speed, 10.0))
+    new_interval = max(0.05, 2.0 / speed)
+    _simulator.interval_sec = new_interval
+    source = getattr(_simulator, "source", None)
+    if source and hasattr(source, 'playback_speed'):
+        source.playback_speed = speed
+    logger.info("Replay speed changed to %sx (interval: %.2fs)", speed, new_interval)
+    return {"status": "speed_changed", "playback_speed": speed, "interval_sec": round(new_interval, 3)}
+
+
+@app.get(
+    "/realtime/replay/status",
+    tags=["Realtime Operations"],
+    summary="Get Replay Status",
+    description="Authenticated endpoint. Returns the current replay state including position, total records, depth, speed, and paused state.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def replay_status(_user: dict = Depends(get_current_user)):
+    """Returns current replay position and state."""
+    if not _simulator:
+        return {"active": False}
+    source = getattr(_simulator, "source", None)
+    result: dict = {
+        "active": True,
+        "running": _simulator.running,
+        "paused": getattr(_simulator, '_paused', False),
+        "current_depth_m": round(_simulator.current_depth, 2),
+        "interval_sec": round(_simulator.interval_sec, 3),
+        "playback_speed": round(2.0 / max(_simulator.interval_sec, 0.01), 2),
+        "source_type": source.source_name if source else "synthetic",
+    }
+    if source and hasattr(source, 'total_records'):
+        result["total_records"] = source.total_records
+        result["current_position"] = source.current_position
+        result["current_index"] = source.current_position
+        result["is_paused"] = source.is_paused
+        result["progress_pct"] = round(source.current_position / max(source.total_records, 1) * 100, 1)
+        result["progress_percent"] = result["progress_pct"]
+        result["speed"] = getattr(source, 'playback_speed', result["playback_speed"])
+    return result
+
 
 @app.get(
     "/realtime/snapshot",
@@ -1743,8 +2026,8 @@ def websocket_info(_user: dict = Depends(get_current_user)):
 
 @app.websocket("/ws/realtime")
 async def websocket_realtime(websocket: WebSocket, token: Optional[str] = Query(None)):
-    """WebSocket endpoint for streaming real-time drilling data with alerts.
-    Clients receive JSON messages at the simulator's configured interval."""
+    """WebSocket endpoint streaming real-time drilling telemetry to multiple concurrent clients.
+    Uses ConnectionManager for fan-out, per-client bounded queues, and heartbeat."""
     raw_token = token
     if not raw_token:
         auth_header = websocket.headers.get("authorization")
@@ -1766,27 +2049,49 @@ async def websocket_realtime(websocket: WebSocket, token: Optional[str] = Query(
         await websocket.close(code=1008, reason="Authentication failed")
         return
 
-    await websocket.accept()
     if not _simulator or not getattr(_simulator, "running", False):
+        await websocket.accept()
         await websocket.send_json({"error": "Simulator not started. POST /realtime/start first."})
         await websocket.close()
         return
 
+    conn_id = await _connection_manager.connect(websocket)
+    sender_task = asyncio.create_task(_connection_manager.client_sender(conn_id))
+
+    is_primary = False
     try:
-        async for point in _simulator.stream():
-            point = _enrich_point_with_anomaly(point)
-            alerts = _alert_engine.evaluate(point)
-            message = {
-                "type": "drilling_data",
-                "data": point,
-                "alerts": [a.to_dict() for a in alerts],
-                "active_alert_count": len(_alert_engine.get_active_alerts()),
-            }
-            await websocket.send_json(message)
+        global _is_broadcasting
+        async with _broadcaster_lock:
+            if not _is_broadcasting:
+                _is_broadcasting = True
+                is_primary = True
+
+        if is_primary:
+            async for point in _simulator.stream():
+                point = _enrich_point_with_anomaly(point)
+                alerts = _alert_engine.evaluate(point)
+                message = {
+                    "type": "drilling_data",
+                    "data": point,
+                    "alerts": [a.to_dict() for a in alerts],
+                    "active_alert_count": len(_alert_engine.get_active_alerts()),
+                }
+                await _connection_manager.broadcast(message)
+                if conn_id not in _connection_manager._connections:
+                    break
+        else:
+            while conn_id in _connection_manager._connections and getattr(_simulator, "running", False):
+                await asyncio.sleep(0.05)
     except WebSocketDisconnect:
-        print("WebSocket client disconnected")
-    except Exception as e:
-        print(f"WebSocket error: {e}")
+        logger.info("WebSocket client %d disconnected gracefully", conn_id)
+    except Exception as exc:
+        logger.warning("WebSocket error for client %d: %s", conn_id, exc)
+    finally:
+        if is_primary:
+            async with _broadcaster_lock:
+                _is_broadcasting = False
+        sender_task.cancel()
+        await _connection_manager.disconnect(conn_id)
 
 
 @app.get(
@@ -1829,6 +2134,8 @@ async def sse_realtime(
 
             yield f"data: {data}\n\n"
             count += 1
+            if count % 15 == 0:
+                yield ": keepalive\n\n"
             if max_points is not None and count >= max_points:
                 break
             if not getattr(sim, "running", False):
@@ -2540,6 +2847,10 @@ class DepthCorridorRequest(BaseModel):
     current_depth_m: float
     lookahead_m: Optional[float] = 100.0
     formation: Optional[str] = None
+    basin: Optional[str] = None
+
+
+CorridorScanRequest = DepthCorridorRequest
 
 
 @app.post(
@@ -2736,6 +3047,29 @@ def evaluate_depth_corridor_endpoint(
         current_depth_m=req.current_depth_m,
         lookahead_m=req.lookahead_m or 100.0,
         formation=req.formation,
+        basin=req.basin,
+    )
+    return res.to_dict()
+
+
+@app.post(
+    "/realtime/alerts/corridor",
+    tags=["Realtime Operations", "Hazard & Risk"],
+    summary="Ahead-of-Bit Depth Lookahead Early Warning Corridor [Phase 8]",
+    description="Authenticated endpoint. Scans [D, D + lookahead_m] ahead of the active bit for historical hazards from offset wells, applying stratigraphic formation equivalence, multi-event clustering, transparent scoring, and alert lifecycle management.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def realtime_alerts_corridor_endpoint(
+    req: DepthCorridorRequest,
+    _user: dict = Depends(get_current_user),
+):
+    engine = get_central_risk_engine()
+    res = engine.evaluate_depth_corridor(
+        active_well_id=req.active_well_id,
+        current_depth_m=req.current_depth_m,
+        lookahead_m=req.lookahead_m or 100.0,
+        formation=req.formation,
+        basin=req.basin,
     )
     return res.to_dict()
 
@@ -2819,4 +3153,97 @@ def query_audit_logs(
 def metrics_endpoint(_admin: dict = Depends(require_role("admin"))):
     """Admin-only observability metrics summary."""
     return get_metrics_summary()
+
+
+# ── SIH Presentation & Jury Demo Endpoints ──────────────────────────────────
+
+class DemoStepRequest(BaseModel):
+    step: Optional[int] = None
+
+
+class DemoActionRequest(BaseModel):
+    action_id: str = "REC-HIST-001"
+    notes: Optional[str] = ""
+    acknowledged_by: Optional[str] = None
+
+
+@app.get(
+    "/demo/state",
+    tags=["SIH Presentation & Jury Demo"],
+    summary="Get SIH Demo State",
+    description="Returns current deterministic state of the 10-step SIH jury presentation flow.",
+)
+def get_demo_state(_user: dict = Depends(get_current_user)):
+    """Returns the current state of the SIH presentation demo machine."""
+    machine = get_demo_state_machine()
+    return machine.get_state()
+
+
+@app.post(
+    "/demo/step",
+    tags=["SIH Presentation & Jury Demo"],
+    summary="Step SIH Demo [Advancing or Jumping]",
+    description="Advances to the next state or jumps to a specific step index (0 to 10).",
+)
+def step_demo(req: Optional[DemoStepRequest] = None, _user: dict = Depends(get_current_user)):
+    """Advances or seeks the SIH presentation demo state."""
+    machine = get_demo_state_machine()
+    target_step = req.step if req else None
+    state = machine.step(target_step)
+    log_audit_event(
+        action="demo_stepped",
+        resource="demo_state_machine",
+        user=_user,
+        method="POST",
+        endpoint="/demo/step",
+        status="success",
+        details={"step": state.current_step, "state": state.state.value},
+    )
+    return state
+
+
+@app.post(
+    "/demo/reset",
+    tags=["SIH Presentation & Jury Demo"],
+    summary="Reset SIH Demo State",
+    description="Resets the demo state machine back to IDLE (step 0).",
+)
+def reset_demo(_user: dict = Depends(get_current_user)):
+    """Resets demo state machine back to IDLE."""
+    machine = get_demo_state_machine()
+    state = machine.reset()
+    log_audit_event(
+        action="demo_reset",
+        resource="demo_state_machine",
+        user=_user,
+        method="POST",
+        endpoint="/demo/reset",
+        status="success",
+        details={"step": 0, "state": "IDLE"},
+    )
+    return state
+
+
+@app.post(
+    "/demo/action",
+    tags=["SIH Presentation & Jury Demo"],
+    summary="Acknowledge Recommendation Action [Decision Support Only]",
+    description="Simulates operator reviewing and acknowledging a decision-support recommendation. Autonomous rig actuation is strictly prohibited.",
+)
+def demo_action(req: DemoActionRequest, _user: dict = Depends(get_current_user)):
+    """Records operator acknowledgement of a decision-support recommendation."""
+    user_name = req.acknowledged_by or _user.get("username", "engineer")
+    machine = get_demo_state_machine()
+    state = machine.acknowledge_action(action_id=req.action_id, notes=req.notes or "", user=user_name)
+    log_audit_event(
+        action="demo_action_acknowledged",
+        resource="demo_state_machine",
+        user=_user,
+        method="POST",
+        endpoint="/demo/action",
+        status="success",
+        details={"action_id": req.action_id, "user": user_name},
+    )
+    return state
+
 

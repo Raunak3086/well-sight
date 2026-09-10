@@ -23,7 +23,7 @@ export interface PlaybackControlBarProps {
   onTargetDepthChange: (depth: string) => void;
   datasetMode: 'synthetic' | 'volve';
   onDatasetModeChange: (mode: 'synthetic' | 'volve') => void;
-  playbackSpeed: number; // 1, 2, 5, 10
+  playbackSpeed: number; // 0.25, 0.5, 1, 2, 5, 10
   onPlaybackSpeedChange: (speed: number) => void;
   onStart: () => void;
   onStop: () => void;
@@ -46,7 +46,7 @@ export function PlaybackControlBar({
   isFixtureData = false,
   className,
 }: PlaybackControlBarProps) {
-  const speeds = [1, 2, 5, 10];
+  const speeds = [0.25, 0.5, 1, 2, 5, 10];
 
   return (
     <Card className={cn('shadow-sm', className)}>

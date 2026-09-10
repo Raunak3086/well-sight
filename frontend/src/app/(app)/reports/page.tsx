@@ -17,10 +17,12 @@ export default function ReportsPage() {
   const [radius, setRadius] = useState('15');
   const [depth, setDepth] = useState('3500');
   const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
 
   const handleGenerate = async () => {
     setGenerating(true);
+    setGenerateError(null);
     try {
       const params = {
         lat: parseFloat(lat),
@@ -34,8 +36,10 @@ export default function ReportsPage() {
         generateReport(params),
       ]);
       setAssessment(assessData);
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      const msg = e?.message || 'Failed to generate report. Please verify connection and parameters.';
+      setGenerateError(msg);
+      console.error('Report generation error:', e);
     } finally {
       setGenerating(false);
     }
@@ -69,11 +73,19 @@ export default function ReportsPage() {
                 </div>
               </div>
               
-              <div className="flex justify-end pt-4 border-t border-default-border">
-                <Button onClick={handleGenerate} disabled={generating} className="btn-primary">
-                  {generating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}
-                  {generating ? 'Compiling AI Report...' : 'Generate Pre-Drill Report'}
-                </Button>
+              <div className="flex flex-col gap-3 pt-4 border-t border-default-border">
+                {generateError && (
+                  <div className="p-3 bg-red-900/30 border border-red-700 rounded-lg text-red-300 text-sm flex items-center justify-between">
+                    <span>⚠ {generateError}</span>
+                    <button onClick={() => setGenerateError(null)} className="text-red-400 hover:text-red-200 text-xs">✕ Dismiss</button>
+                  </div>
+                )}
+                <div className="flex justify-end">
+                  <Button onClick={handleGenerate} disabled={generating} className="btn-primary">
+                    {generating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <FileDown className="w-4 h-4 mr-2" />}
+                    {generating ? 'Compiling AI Report...' : 'Generate Pre-Drill Report'}
+                  </Button>
+                </div>
               </div>
             </CardBody>
           </Card>

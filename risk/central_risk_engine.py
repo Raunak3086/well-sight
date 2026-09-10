@@ -13,6 +13,14 @@ from typing import Dict, List, Optional, Any, Union
 import numpy as np
 
 from ml.explainability.shap_explainer import FeatureExplanation
+from risk.corridor_engine import (
+    CorridorCluster,
+    CorridorAlert,
+    CorridorEvidence,
+    get_corridor_scanner,
+    FormationEquivalenceService,
+    CorridorScorer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +73,8 @@ class DepthCorridorResult:
     hazards: List[CorridorHazard]
     risk_score: float
     model_version: str
+    corridors: List[Any] = field(default_factory=list)
+    alert_states: List[Any] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -73,9 +83,11 @@ class DepthCorridorResult:
             "corridor_start_m": self.corridor_start_m,
             "corridor_end_m": self.corridor_end_m,
             "formation": self.formation,
-            "hazards": [h.to_dict() for h in self.hazards],
+            "hazards": [h.to_dict() if hasattr(h, "to_dict") else h for h in self.hazards],
             "risk_score": self.risk_score,
             "model_version": self.model_version,
+            "corridors": [c.to_dict() if hasattr(c, "to_dict") else c for c in self.corridors],
+            "alert_states": [a.to_dict() if hasattr(a, "to_dict") else a for a in self.alert_states],
         }
 
 
@@ -198,69 +210,38 @@ class CentralRiskEngine:
         current_depth_m: float,
         lookahead_m: float = 100.0,
         formation: Optional[str] = None,
+        basin: Optional[str] = None,
     ) -> DepthCorridorResult:
         """
-        Scans ahead of bit in [current_depth_m, current_depth_m + lookahead_m] for historical hazards.
+        Scans ahead of bit in [current_depth_m, current_depth_m + lookahead_m] for historical hazards
+        using stratigraphic equivalence and cluster correlation.
         """
-        corridor_start = round(current_depth_m, 1)
-        corridor_end = round(current_depth_m + lookahead_m, 1)
+        corridor_start = round(float(current_depth_m), 1)
+        corridor_end = round(float(current_depth_m + lookahead_m), 1)
         active_fmt = formation or "Tipam Sandstone"
 
-        hazards: List[CorridorHazard] = []
+        scanner = get_corridor_scanner()
+        clusters, alerts, corridor_risk, raw_hazards = scanner.scan(
+            active_well_id=active_well_id,
+            current_depth_m=corridor_start,
+            lookahead_m=lookahead_m,
+            formation=active_fmt,
+            basin=basin,
+        )
 
-        # 1. Try querying Neo4j if available
-        try:
-            from graph.loader import get_driver
-            driver = get_driver()
-            if driver:
-                with driver.session() as session:
-                    cypher = """
-                    MATCH (w:Well)-[:EXPERIENCED]->(e:Event)
-                    WHERE w.well_id <> $active_well
-                      AND e.depth_m >= $d_start AND e.depth_m <= $d_end
-                    RETURN w.well_id AS well_id, e.type AS type, e.severity AS severity,
-                           e.depth_m AS depth_m, e.description AS description,
-                           e.remedial_action AS remedial_action
-                    ORDER BY e.depth_m ASC
-                    LIMIT 20
-                    """
-                    result = session.run(
-                        cypher,
-                        active_well=active_well_id,
-                        d_start=corridor_start,
-                        d_end=corridor_end,
-                    )
-                    for rec in result:
-                        h_depth = float(rec["depth_m"])
-                        hazards.append(
-                            CorridorHazard(
-                                type=str(rec["type"] or "drilling_event"),
-                                severity=str(rec["severity"] or "medium"),
-                                source_well=str(rec["well_id"] or "OFFSET"),
-                                source_depth_m=h_depth,
-                                distance_ahead_m=round(max(0.0, h_depth - corridor_start), 1),
-                                description=str(rec["description"] or "Historical incident recorded"),
-                                formation=active_fmt,
-                                remedial_action=rec.get("remedial_action"),
-                            )
-                        )
-        except Exception as e:
-            logger.debug("Neo4j corridor query skipped: %s", e)
-
-        # 2. If no Neo4j hazards found, query local structured data or master parquet
-        if not hazards:
-            hazards = self._query_local_corridor_events(active_well_id, corridor_start, corridor_end, active_fmt)
-
-        # Calculate corridor risk score based on hazard count and severity
-        base_risk = 0.15
-        sev_weights = {"low": 0.10, "medium": 0.20, "high": 0.35, "severe": 0.40, "total": 0.50}
-        for h in hazards:
-            w = sev_weights.get(h.severity.lower(), 0.15)
-            # Closer hazards have higher impact
-            dist_factor = max(0.2, 1.0 - (h.distance_ahead_m / max(1.0, lookahead_m)))
-            base_risk += w * dist_factor
-
-        corridor_risk = round(float(np.clip(base_risk, 0.05, 0.95)), 4)
+        hazards = [
+            CorridorHazard(
+                type=h["type"],
+                severity=h["severity"],
+                source_well=h["source_well"],
+                source_depth_m=h["source_depth_m"],
+                distance_ahead_m=h["distance_ahead_m"],
+                description=h["description"],
+                formation=h.get("formation", active_fmt),
+                remedial_action=h.get("remedial_action"),
+            )
+            for h in raw_hazards
+        ]
 
         return DepthCorridorResult(
             active_well_id=active_well_id,
@@ -271,6 +252,8 @@ class CentralRiskEngine:
             hazards=hazards,
             risk_score=corridor_risk,
             model_version=self.model_version,
+            corridors=clusters,
+            alert_states=alerts,
         )
 
     def _query_local_corridor_events(
