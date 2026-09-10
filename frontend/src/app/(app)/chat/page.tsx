@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { chatQuery } from '@/lib/api';
 import { ChatResponse, SourceExcerpt } from '@/lib/types';
-import { MessageSquare, Send, MapPin, Settings2, Sparkles, FileText, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { MessageSquare, Send, MapPin, Settings2, Sparkles, FileText, CheckCircle2, ShieldCheck, Database, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { HistoricalRiskPanel } from '@/components/domain/HistoricalRiskPanel';
 
 type Message = {
   id: string;
@@ -89,22 +90,72 @@ function ChatContent() {
     "Compare ROP between bits used in recent offset wells"
   ];
 
-  return (
-    <ContentLayout className="h-[calc(100vh-4rem)] flex flex-col p-4 md:p-6 overflow-hidden">
-      <div className="flex-1 flex flex-col max-w-5xl w-full mx-auto bg-white rounded-xl shadow-sm border border-default-border overflow-hidden relative">
+  const [mode, setMode] = useState<'graphrag' | 'assistant'>('graphrag');
 
-        {/* Top Header Bar with Filter & LLM Toggle */}
-        <div className="bg-slate-50 border-b border-default-border p-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 text-heading">
-              <MapPin className="w-4 h-4 text-muted" />
-              <span className="font-medium">Spatial Filter:</span>
-              {showFilter ? (
-                <span className="text-primary font-medium">{radius}km around ({lat}, {lon})</span>
-              ) : (
-                <span className="text-muted">Off (All Wells)</span>
-              )}
-            </div>
+  return (
+    <ContentLayout className="min-h-[calc(100vh-4rem)] flex flex-col p-4 md:p-6 space-y-4">
+      {/* Top Mode Navigation Ribbon */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl p-3 shadow-xs">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMode('graphrag')}
+            className={cn(
+              'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-2',
+              mode === 'graphrag'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            )}
+          >
+            <Database className="w-3.5 h-3.5" />
+            GraphRAG Evidence Search
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('assistant')}
+            className={cn(
+              'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-2',
+              mode === 'assistant'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            )}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Conversational Assistant
+          </button>
+        </div>
+
+        <div className="text-xs text-slate-500 font-medium">
+          {mode === 'graphrag' ? (
+            <span className="flex items-center gap-1.5 text-blue-600">
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              Audit-Ready Evidence & Strict Metadata Filtering
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-slate-500">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              Location-Scoped Conversational Retrieval
+            </span>
+          )}
+        </div>
+      </div>
+
+      {mode === 'graphrag' ? (
+        <HistoricalRiskPanel />
+      ) : (
+        <div className="flex-1 flex flex-col max-w-5xl w-full mx-auto bg-white rounded-xl shadow-sm border border-default-border overflow-hidden relative">
+          {/* Top Header Bar with Filter & LLM Toggle */}
+          <div className="bg-slate-50 border-b border-default-border p-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 text-heading">
+                <MapPin className="w-4 h-4 text-muted" />
+                <span className="font-medium">Spatial Filter:</span>
+                {showFilter ? (
+                  <span className="text-primary font-medium">{radius}km around ({lat}, {lon})</span>
+                ) : (
+                  <span className="text-muted">Off (All Wells)</span>
+                )}
+              </div>
 
             {/* Explain with LLM Toggle */}
             <label className="flex items-center gap-2 cursor-pointer bg-white px-3 py-1 rounded-lg border border-slate-200 text-xs font-medium text-heading hover:border-slate-300 transition-colors shadow-2xs">
@@ -269,6 +320,7 @@ function ChatContent() {
           </div>
         </div>
       </div>
+      )}
     </ContentLayout>
   );
 }

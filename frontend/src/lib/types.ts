@@ -78,7 +78,16 @@ export interface DrillingDataPoint {
   formation: string;
   status: 'drilling' | 'tripping' | 'circulating' | 'connection';
   anomalies: string[];
+  // Phase 4A Extended Telemetry & Anomaly Fields
+  spp_psi?: number;
+  ecd?: number;
+  temperature_c?: number;
+  anomaly_score?: number;
+  anomaly_severity?: 'normal' | 'warning' | 'high';
+  anomaly_flags?: string[];
+  model_version?: string;
 }
+
 
 export interface Alert {
   alert_id: string;
@@ -192,3 +201,424 @@ export interface PipelineStatus {
   error?: string;
   progress?: number;
 }
+
+// ── Multi-Dimensional Well Similarity (Phase 2) ──
+export interface ActiveWell {
+  well_id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  basin?: string;
+  field?: string;
+  status?: string;
+  total_depth_m?: number;
+  wellbore_trajectory?: string;
+}
+
+export interface SimilarityPillar {
+  pillar: string;
+  label: string;
+  score: number;
+  weight: number;
+  weighted_score: number;
+  detail: string;
+}
+
+export interface SimilarityResult {
+  well_id: string;
+  well_name: string;
+  composite_score: number;
+  distance_km: number;
+  field_name?: string;
+  basin?: string;
+  total_depth_m?: number;
+  geo_score?: number;
+  formation_score?: number;
+  depth_score?: number;
+  trajectory_score?: number;
+  log_score?: number;
+  risk_score?: number;
+  pillars: SimilarityPillar[];
+}
+
+export interface SimilarityRequest {
+  reference_well_id: string;
+  radius_km?: number;
+  top_k?: number;
+  weights?: Record<string, number>;
+}
+
+export interface SimilarityResponse {
+  reference_well_id: string;
+  reference_well_name: string;
+  total_candidates: number;
+  weights_used: Record<string, number>;
+  results: SimilarityResult[];
+}
+
+// ── Formation Intelligence & Wireline Logs (Phase 3) ──
+export interface WirelineLogEntry {
+  depth_m: number;
+  gr?: number;
+  rhob?: number;
+  nphi?: number;
+  rdep?: number;
+  dtc?: number;
+  cali?: number;
+  pef?: number;
+  predicted_lithology?: string;
+}
+
+export interface LithologyPrediction {
+  predicted_lithology: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+  model_type: string;
+}
+
+export interface WellLogsResponse {
+  well_id: string;
+  log_count: number;
+  depth_range: [number, number];
+  logs: WirelineLogEntry[];
+}
+
+// ── Realtime Replay & Anomaly Detection (Phase 4A) ──
+export interface AnomalyDetectionRequest {
+  point: Partial<DrillingDataPoint> & { depth_m: number };
+  history?: Array<Partial<DrillingDataPoint>>;
+}
+
+export interface AnomalyDetectionResponse {
+  anomaly_score: number;
+  is_anomaly: boolean;
+  severity: 'normal' | 'warning' | 'high';
+  flags: string[];
+  model_version: string;
+}
+
+export interface ReplayConfig {
+  well_id: string;
+  source_dataset: 'volve' | 'synthetic';
+  playback_speed?: number;
+  file_path?: string;
+  lat?: number;
+  lon?: number;
+  radius_km?: number;
+}
+
+export interface ReplayStartResponse {
+  status: string;
+  well_id: string;
+  source_dataset: string;
+  playback_speed: number;
+  interval_sec: number;
+  is_fixture_data: boolean;
+}
+
+// ── Specialized Hazard, Pressure & Explainable Risk (Phase 4B) ──
+export interface FeatureExplanation {
+  feature_name: string;
+  feature_value: number;
+  shap_value: number;
+  direction: 'increases_risk' | 'reduces_risk';
+  importance: number;
+}
+
+export interface LossPredictionResult {
+  probabilities: Record<string, number>;
+  predicted_severity: 'none' | 'seepage' | 'partial' | 'severe' | 'total';
+  confidence: number;
+  model_version: string;
+  dataset_source: string;
+  is_demo: boolean;
+  feature_availability?: Record<string, boolean>;
+  top_factors?: FeatureExplanation[];
+}
+
+export interface KickPredictionResult {
+  kick_probability: number;
+  is_kick_risk: boolean;
+  indicators: string[];
+  model_version: string;
+  dataset_source: string;
+  is_demo: boolean;
+  feature_contributions?: Record<string, number>;
+  top_factors?: FeatureExplanation[];
+}
+
+export interface StuckPipeRiskResult {
+  overall_risk: number;
+  mechanical_risk: number;
+  differential_risk: number;
+  packoff_risk: number;
+  historical_proximity: number;
+  risk_level: 'low' | 'medium' | 'high';
+  indicators: string[];
+  model_version: string;
+  is_engineering_index: boolean;
+}
+
+export interface PressurePredictionResult {
+  depth_m: number;
+  pore_pressure_ppg: number;
+  fracture_gradient_ppg: number;
+  mud_weight_ppg: number;
+  ecd_ppg: number;
+  kick_margin_ppg: number;
+  trip_margin_ppg: number;
+  fracture_margin_ppg: number;
+  model_version: string;
+  is_demo: boolean;
+}
+
+export interface PressureProfilePoint {
+  depth_m: number;
+  pore_pressure_ppg: number;
+  fracture_gradient_ppg: number;
+  mud_weight_ppg: number;
+  ecd_ppg: number;
+  kick_margin_ppg: number;
+  trip_margin_ppg: number;
+  fracture_margin_ppg: number;
+}
+
+export interface PressureProfile {
+  well_id: string;
+  points: PressureProfilePoint[];
+  total_depth_m: number;
+  model_version: string;
+  is_demo: boolean;
+}
+
+export interface CentralRiskResult {
+  overall_risk_score: number;
+  risk_level: 'low' | 'medium' | 'high';
+  components: {
+    stuck_pipe: number;
+    lost_circulation: number;
+    kick: number;
+    anomaly: number;
+    historical: number;
+  };
+  top_factors: FeatureExplanation[];
+  model_versions: Record<string, string>;
+  provenance: {
+    is_uncalibrated_composite: boolean;
+    weights_used: Record<string, number>;
+    calculation_method: string;
+    disclaimer: string;
+  };
+}
+
+export interface CorridorHazard {
+  type: string;
+  severity: string;
+  source_well: string;
+  source_depth_m: number;
+  distance_ahead_m: number;
+  description: string;
+  formation?: string;
+  remedial_action?: string;
+}
+
+export interface DepthCorridorResult {
+  active_well_id: string;
+  current_depth_m: number;
+  corridor_start_m: number;
+  corridor_end_m: number;
+  formation: string;
+  hazards: CorridorHazard[];
+  risk_score: number;
+  model_version: string;
+}
+
+// ── Phase 5: Historical DDR Extraction, GraphRAG & Evidence Types ──────────
+
+export interface SourceCitation {
+  document_name: string;
+  page_number?: number;
+  section?: string;
+  source_excerpt: string;
+  bbox?: { page: number; x0: number; y0: number; x1: number; y1: number };
+}
+
+export interface GraphContext {
+  formation?: { name: string; lithology: string };
+  remedial_actions?: string[];
+  lessons_learned?: string[];
+  offset_wells?: Array<{ well_id: string; well_name: string; field?: string; distance_km?: number }>;
+  co_occurring_hazards?: Array<{ well_id: string; event_type: string; depth_m: number; severity: string; remedial_action: string }>;
+  source?: string;
+}
+
+export interface EvidenceItem {
+  evidence_id: string;
+  well_id: string;
+  well_name: string;
+  event_type: string;
+  formation?: string;
+  depth_m?: number;
+  event_summary: string;
+  remedial_action?: string;
+  lessons_learned?: string;
+  source_document: string;
+  source_page?: number;
+  similarity_score: number;
+  bm25_score: number;
+  rerank_score: number;
+  confidence: number;
+  parameters?: Record<string, any>;
+  graph_context?: GraphContext;
+  citation: SourceCitation;
+}
+
+export interface RAGSearchRequest {
+  query: string;
+  well_id?: string;
+  field?: string;
+  basin?: string;
+  formation?: string;
+  event_type?: string;
+  depth_from_m?: number;
+  depth_to_m?: number;
+  severity?: string;
+  document_type?: string;
+  top_k?: number;
+  include_graph_expansion?: boolean;
+  alpha?: number;
+}
+
+export interface RAGSearchResponse {
+  query: string;
+  applied_filters: Record<string, any>;
+  results: EvidenceItem[];
+  graph_context: GraphContext;
+  citations: SourceCitation[];
+  retrieval_metadata: {
+    total_corpus: number;
+    candidates_after_filtering: number;
+    results_returned: number;
+    latency_ms: number;
+    mode: string;
+  };
+}
+
+export interface IngestValidateResponse {
+  document_metadata: {
+    document_id: string;
+    well_id: string;
+    well_name?: string;
+    document_type?: string;
+    document_date?: string;
+    field?: string;
+    basin?: string;
+    formation?: string;
+    source_file?: string;
+    depth_from_m?: number;
+    depth_to_m?: number;
+    operator?: string;
+  };
+  detected_wells: string[];
+  detected_formations: string[];
+  detected_depths: { depth_from_m?: number; depth_to_m?: number };
+  detected_event_types: string[];
+  extracted_events: Array<Record<string, any>>;
+  confidence_scores: Record<string, number>;
+  validation_warnings: string[];
+  is_valid: boolean;
+}
+
+// ── Phase 5B: Recommendation & Mitigation Types ────────────────────────────
+
+export interface ScoreBreakdown {
+  formation_similarity: number;
+  depth_similarity: number;
+  well_similarity: number;
+  hazard_similarity: number;
+  historical_success: number;
+  evidence_confidence: number;
+  composite_score: number;
+}
+
+export interface EvidenceReference {
+  well_id: string;
+  well_name: string;
+  event_type: string;
+  depth_m?: number;
+  formation?: string;
+  historical_action: string;
+  historical_outcome: string;
+  source_document: string;
+  source_page?: number;
+  citation: SourceCitation;
+  similarity_score: number;
+  score_breakdown?: ScoreBreakdown;
+}
+
+export interface RecommendationItem {
+  recommendation_id: string;
+  hazard_type: string;
+  priority: 'critical' | 'high' | 'medium' | 'advisory';
+  action: string;
+  rationale: string;
+  evidence: EvidenceReference[];
+  confidence: number;
+  ranking_score: number;
+  score_breakdown?: ScoreBreakdown;
+  source_type: 'HISTORICAL_DDR' | 'ENGINEERING_RULE' | 'ML_MODEL';
+  applicable_depth_from_m?: number;
+  applicable_depth_to_m?: number;
+  formation?: string;
+  warnings: string[];
+  requires_well_control_approval?: boolean;
+  requires_superintendent_escalation?: boolean;
+}
+
+export interface RecommendationRequest {
+  active_well_id: string;
+  current_depth_m: number;
+  formation?: string;
+  hazard_type: string;
+  hazard_probability?: number;
+  severity?: string;
+  current_telemetry?: Record<string, any>;
+  historical_risk?: number;
+  loss_probability?: number;
+  kick_probability?: number;
+  stuck_pipe_risk?: number;
+  anomaly_score?: number;
+  pressure_margin?: number;
+  top_k?: number;
+  include_llm_advisory?: boolean;
+}
+
+export interface SafetyEscalation {
+  escalation_level: 'NONE' | 'OPERATIONAL_ESCALATION' | 'CRITICAL_WELL_CONTROL';
+  title: string;
+  message: string;
+  action_required: string;
+  mandatory_stop_work: boolean;
+  prohibited_autonomous_actions: string[];
+}
+
+export interface RecommendationResponse {
+  active_well_id: string;
+  hazard_type: string;
+  current_depth_m: number;
+  formation?: string;
+  risk_context: Record<string, any>;
+  recommendations: RecommendationItem[];
+  historical_evidence: EvidenceReference[];
+  engineering_guidance: RecommendationItem[];
+  evidence_tier: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT';
+  warnings: string[];
+  citations: SourceCitation[];
+  safety_escalation?: SafetyEscalation;
+  llm_advisory?: string;
+  model_version: string;
+  is_demo: boolean;
+}
+
+
+

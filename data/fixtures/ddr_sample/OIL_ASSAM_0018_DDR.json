@@ -1,0 +1,56 @@
+{
+  "document_id": "DOC-DDR-20230620-0018",
+  "well_id": "OIL-ASSAM-0018",
+  "well_name": "Lakwa-18",
+  "document_type": "daily_drilling_report",
+  "document_date": "2023-06-20",
+  "field_name": "Lakwa",
+  "basin": "Upper_Assam",
+  "operator": "OIL",
+  "report_number": "DDR-068",
+  "document_title": "Daily Drilling Report - Lakwa-18 - Day 68",
+  "depth_from_m": 3150.0,
+  "depth_to_m": 3300.0,
+  "latitude": 27.02,
+  "longitude": 94.88,
+  "total_depth_m": 3800.0,
+  "wellbore_trajectory": "vertical",
+  "rig_type": "land rig",
+  "pore_pressure_ppg": 10.8,
+  "fracture_gradient_ppg": 15.2,
+  "formations": [
+    {
+      "name": "Sylhet Limestone",
+      "top_depth_m": 3100.0,
+      "base_depth_m": 3600.0,
+      "lithology": "Limestone"
+    }
+  ],
+  "drilling_events": [
+    {
+      "event_id": "EVT-20230620-001",
+      "event_type": "loss_circulation",
+      "depth_m": 3210.0,
+      "start_depth_m": 3208.0,
+      "end_depth_m": 3225.0,
+      "formation": "Sylhet Limestone",
+      "severity": "severe",
+      "mud_weight_ppg": 11.0,
+      "npt_hours": 22.0,
+      "description": "Severe mud loss encountered in vuggy limestone at 3210 m with total loss rate reaching 65 bbl/hr. Total 140 bbl lost before losses stabilized.",
+      "remedial_action": "Mixed and pumped 40 bbl coarse/medium calcium carbonate and mica LCM pill; hesitated pill for 4 hours; resumed circulation at reduced rate 220 gpm.",
+      "lessons_learned": "Have 50 bbl pre-mixed coarse LCM ready on surface prior to drilling Sylhet limestone section.",
+      "parameters": {
+        "volume_lost_bbl": 140.0,
+        "loss_rate_bbl_hr": 65.0,
+        "lcm_pill": "Mica + Calcium Carbonate blend (40 bbl)"
+      },
+      "source_document": "OIL_ASSAM_0018_DDR_20230620.pdf",
+      "source_page": 4,
+      "confidence": 0.98,
+      "is_demo": true
+    }
+  ],
+  "lessons_learned_text": "Severe lost circulation in Sylhet Limestone at 3210m: Pumped 40 bbl CaCO3 and mica LCM pill. Pre-mix LCM pill before drilling vuggy limestone.",
+  "is_demo": true
+}

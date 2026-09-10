@@ -24,3 +24,7 @@ reportlab             # Used by reports/pdf_generator.py
 pyjwt                 # Used by auth/jwt_auth.py
 bcrypt                # Used by auth/database.py for password hashing
 tqdm                  # Progress bars for pipeline stages
+pyarrow               # Parquet I/O for master schema (Phase 1)
+lightgbm              # Lithology classifier (Phase 3)
+fastdtw               # Trajectory similarity DTW (Phase 2)
+shap                  # ML explainability (Phase 3)

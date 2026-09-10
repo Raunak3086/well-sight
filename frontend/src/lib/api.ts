@@ -4,7 +4,18 @@ import type {
   LocationAssessment, ChatResponse, FeatureImportance,
   PipelineStatus, CorrelationResponse, KnowledgeRecord,
   EventTypeCount, Alert, DrillingDataPoint,
+  ActiveWell, SimilarityRequest, SimilarityResponse,
+  LithologyPrediction, WellLogsResponse,
+  AnomalyDetectionRequest, AnomalyDetectionResponse,
+  ReplayConfig, ReplayStartResponse,
+  LossPredictionResult, KickPredictionResult, StuckPipeRiskResult,
+  PressurePredictionResult, PressureProfile,
+  CentralRiskResult, DepthCorridorResult,
+  RAGSearchRequest, RAGSearchResponse, IngestValidateResponse,
+  RecommendationRequest, RecommendationResponse,
 } from './types';
+
+
 
 import { getToken, removeToken } from './auth';
 
@@ -268,3 +279,173 @@ export async function changeUserPassword(userId: number, data: { current_passwor
 export async function deleteUser(userId: number): Promise<{ status: string; user_id: number }> {
   return request<{ status: string; user_id: number }>(`/users/${userId}`, { method: 'DELETE' });
 }
+
+// ── Multi-Dimensional Well Similarity (Phase 2) ──
+export async function getActiveWellList(): Promise<ActiveWell[]> {
+  return request<ActiveWell[]>('/wells/active/list');
+}
+
+export async function getWellSimilarity(params: SimilarityRequest): Promise<SimilarityResponse> {
+  return request<SimilarityResponse>('/wells/similarity', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function getWellSimilarById(wellId: string, radiusKm = 50, topK = 10): Promise<SimilarityResponse> {
+  return request<SimilarityResponse>(`/wells/${encodeURIComponent(wellId)}/similar?radius_km=${radiusKm}&top_k=${topK}`);
+}
+
+// ── Formation Intelligence & Wireline Logs (Phase 3) ──
+export async function predictLithology(data: {
+  depth_m: number;
+  gr: number;
+  rhob?: number;
+  nphi?: number;
+  rdep?: number;
+  dtc?: number;
+  cali?: number;
+  pef?: number;
+  model_type?: string;
+}): Promise<LithologyPrediction> {
+  return request<LithologyPrediction>('/ml/predict_lithology', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function getWellLogs(wellId: string): Promise<WellLogsResponse> {
+  return request<WellLogsResponse>(`/wells/${encodeURIComponent(wellId)}/logs`);
+}
+
+// ── Realtime Replay & ML Anomaly Detection (Phase 4A) ──
+export async function detectAnomaly(req: AnomalyDetectionRequest): Promise<AnomalyDetectionResponse> {
+  return request<AnomalyDetectionResponse>('/ml/detect_anomaly', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+export async function startReplay(config: ReplayConfig): Promise<ReplayStartResponse> {
+  return request<ReplayStartResponse>('/realtime/replay/start', {
+    method: 'POST',
+    body: JSON.stringify(config),
+  });
+}
+
+// ── Phase 4B: Hazard Prediction, Formation Pressure & Central Risk ──
+
+export async function predictLostCirculation(
+  telemetry: Record<string, any>,
+  explain: boolean = false,
+): Promise<LossPredictionResult> {
+  return request<LossPredictionResult>('/ml/predict_lost_circulation', {
+    method: 'POST',
+    body: JSON.stringify({ telemetry, explain }),
+  });
+}
+
+export async function predictKick(
+  telemetry: Record<string, any>,
+  explain: boolean = false,
+): Promise<KickPredictionResult> {
+  return request<KickPredictionResult>('/ml/predict_kick', {
+    method: 'POST',
+    body: JSON.stringify({ telemetry, explain }),
+  });
+}
+
+export async function getStuckPipeRisk(
+  telemetry: Record<string, any>,
+  historical_offset_events?: any[],
+): Promise<StuckPipeRiskResult> {
+  return request<StuckPipeRiskResult>('/ml/stuck_pipe_risk', {
+    method: 'POST',
+    body: JSON.stringify({ telemetry, historical_offset_events }),
+  });
+}
+
+export async function predictPressure(
+  telemetry: Record<string, any>,
+): Promise<PressurePredictionResult> {
+  return request<PressurePredictionResult>('/ml/predict_pressure', {
+    method: 'POST',
+    body: JSON.stringify({ telemetry }),
+  });
+}
+
+export async function getWellPressureProfile(
+  wellId: string,
+  totalDepthM: number = 3500,
+  stepM: number = 100,
+): Promise<PressureProfile> {
+  const query = `total_depth_m=${totalDepthM}&step_m=${stepM}`;
+  return request<PressureProfile>(`/wells/${encodeURIComponent(wellId)}/pressure_profile?${query}`);
+}
+
+export async function evaluateRisk(params: {
+  stuck_pipe_risk?: number;
+  loss_probability?: number;
+  kick_probability?: number;
+  anomaly_score?: number;
+  historical_risk?: number;
+  weights?: Record<string, number>;
+  top_factors?: any[];
+}): Promise<CentralRiskResult> {
+  return request<CentralRiskResult>('/risk/evaluate', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function evaluateDepthCorridor(params: {
+  active_well_id: string;
+  current_depth_m: number;
+  lookahead_m?: number;
+  formation?: string;
+}): Promise<DepthCorridorResult> {
+  return request<DepthCorridorResult>('/risk/evaluate_depth_corridor', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function searchGraphRAG(req: RAGSearchRequest): Promise<RAGSearchResponse> {
+  return request<RAGSearchResponse>('/rag/search', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+export async function validateIngestion(file: File): Promise<IngestValidateResponse> {
+  const token = getToken();
+  const formData = new FormData();
+  formData.append('file', file);
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}/ingest/validate`, {
+    method: 'POST',
+    body: formData,
+    headers,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Validation failed' }));
+    throw new Error(err.detail || 'Validation failed');
+  }
+  return res.json();
+}
+
+export async function generateRecommendations(
+  req: RecommendationRequest
+): Promise<RecommendationResponse> {
+  return request<RecommendationResponse>('/recommendations/generate', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+}
+
+
+
+

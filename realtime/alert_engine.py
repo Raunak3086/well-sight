@@ -149,7 +149,44 @@ class AlertEngine:
         if alert:
             alerts.append(alert)
 
+        # Rule 8: ML Isolation Forest Anomaly (Phase 4A)
+        alert = self._check_ml_anomaly(data_point, well_id, depth)
+        if alert:
+            alerts.append(alert)
+
         return alerts
+
+    def _check_ml_anomaly(self, dp: dict, well_id: str, depth: float) -> Optional[Alert]:
+        """Alert on high ML anomaly score detected by Isolation Forest."""
+        score = dp.get("anomaly_score")
+        if score is None:
+            return None
+
+        severity_label = dp.get("anomaly_severity", "normal")
+        flags = dp.get("anomaly_flags", [])
+        flags_str = ", ".join(flags) if flags else "parameter drift"
+
+        if score >= 0.70 or severity_label == "high":
+            return self._emit(
+                well_id, AlertSeverity.HIGH, "ml_anomaly",
+                "🤖 ML Anomaly Detected (High)",
+                f"Multi-parameter drilling anomaly detected (Score: {score:.2f}). "
+                f"Triggered deviations: {flags_str}.",
+                depth,
+                "Cross-check surface parameters against downhole trends. "
+                "Verify pump pressure and pit levels. Consider reducing ROP while evaluating.",
+            )
+        elif score >= 0.40 or severity_label == "warning":
+            return self._emit(
+                well_id, AlertSeverity.MEDIUM, "ml_anomaly",
+                "📊 ML Operational Deviation (Warning)",
+                f"Operational deviation detected (Score: {score:.2f}). "
+                f"Parameters: {flags_str}.",
+                depth,
+                "Monitor drilling parameter trends and rate of change over next 15-30 minutes.",
+            )
+        return None
+
 
     def _check_kick_proximity(self, dp: dict, well_id: str, depth: float) -> Optional[Alert]:
         """Alert when approaching a depth where kicks occurred in offset wells."""

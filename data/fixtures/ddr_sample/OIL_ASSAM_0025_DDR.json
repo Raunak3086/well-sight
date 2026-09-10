@@ -1,0 +1,56 @@
+{
+  "document_id": "DOC-DDR-20230810-0025",
+  "well_id": "OIL-ASSAM-0025",
+  "well_name": "Moran-25",
+  "document_type": "daily_drilling_report",
+  "document_date": "2023-08-10",
+  "field_name": "Moran",
+  "basin": "Upper_Assam",
+  "operator": "OIL",
+  "report_number": "DDR-055",
+  "document_title": "Daily Drilling Report - Moran-25 - Day 55",
+  "depth_from_m": 2400.0,
+  "depth_to_m": 2550.0,
+  "latitude": 27.18,
+  "longitude": 95.02,
+  "total_depth_m": 3650.0,
+  "wellbore_trajectory": "directional",
+  "rig_type": "land rig",
+  "pore_pressure_ppg": 10.2,
+  "fracture_gradient_ppg": 14.5,
+  "formations": [
+    {
+      "name": "Kopili Shale",
+      "top_depth_m": 2350.0,
+      "base_depth_m": 2700.0,
+      "lithology": "Shale"
+    }
+  ],
+  "drilling_events": [
+    {
+      "event_id": "EVT-20230810-001",
+      "event_type": "stuck_pipe",
+      "depth_m": 2480.0,
+      "start_depth_m": 2475.0,
+      "end_depth_m": 2485.0,
+      "formation": "Kopili Shale",
+      "severity": "high",
+      "mud_weight_ppg": 11.2,
+      "npt_hours": 18.0,
+      "description": "Differential pipe sticking occurred during 45-minute survey pause at 2480 m in high-angle Kopili shale section with 75 psi/100ft differential pressure.",
+      "remedial_action": "Worked pipe with 85 klb overpull and torque; spotted 35 bbl oil-based pipe-freeing surfactant pill across drill collars; jarred down and freed after 6 hours.",
+      "lessons_learned": "Never leave drill string stationary across permeable sand/shale interfaces for more than 5 minutes; maintain low filter-cake thickness.",
+      "parameters": {
+        "overpull": 85.0,
+        "torque": 18.5,
+        "differential_pressure": 650.0
+      },
+      "source_document": "OIL_ASSAM_0025_DDR_20230810.pdf",
+      "source_page": 2,
+      "confidence": 0.92,
+      "is_demo": true
+    }
+  ],
+  "lessons_learned_text": "Stuck pipe at 2480m in Kopili Shale: Freed with 35 bbl surfactant pill and 85 klb overpull. Avoid stationary string during directional surveys.",
+  "is_demo": true
+}

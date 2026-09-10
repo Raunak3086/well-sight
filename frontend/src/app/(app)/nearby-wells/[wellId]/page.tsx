@@ -15,9 +15,11 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { getWellById, browseKnowledge } from '@/lib/api';
-import type { CorrelationWell, KnowledgeRecord } from '@/lib/types';
+import { getWellById, browseKnowledge, getWellLogs } from '@/lib/api';
+import type { CorrelationWell, KnowledgeRecord, WellLogsResponse } from '@/lib/types';
+import { WellLogTrackView } from '@/components/domain/WellLogTrackView';
 import { lithologyColor } from '@/lib/utils';
+
 import {
   ArrowLeft,
   Ruler,
@@ -50,6 +52,7 @@ export default function WellDetailsPage() {
 
   const [well, setWell] = useState<CorrelationWell | null>(null);
   const [knowledgeRecords, setKnowledgeRecords] = useState<KnowledgeRecord[]>([]);
+  const [logsData, setLogsData] = useState<WellLogsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,10 +62,11 @@ export default function WellDetailsPage() {
     setError(null);
 
     try {
-      // Fetch well details directly by ID + knowledge records in parallel
-      const [wellRes, knowledgeRes] = await Promise.allSettled([
+      // Fetch well details directly by ID + knowledge records + wireline logs in parallel
+      const [wellRes, knowledgeRes, logsRes] = await Promise.allSettled([
         getWellById(decodedWellId),
         browseKnowledge({ well_id: decodedWellId, limit: 50 }),
+        getWellLogs(decodedWellId),
       ]);
 
       if (knowledgeRes.status === 'fulfilled' && knowledgeRes.value?.records) {
@@ -70,6 +74,13 @@ export default function WellDetailsPage() {
       } else {
         setKnowledgeRecords([]);
       }
+
+      if (logsRes.status === 'fulfilled' && logsRes.value) {
+        setLogsData(logsRes.value);
+      } else {
+        setLogsData(null);
+      }
+
 
       if (wellRes.status === 'rejected') {
         const err = wellRes.reason as any;
@@ -258,12 +269,14 @@ export default function WellDetailsPage() {
 
       {/* Detail Tabs */}
       <Tabs defaultValue="overview" className="w-full space-y-6">
-        <TabsList className="bg-white p-1 rounded-xl border border-default shadow-sm inline-flex">
+        <TabsList className="bg-white p-1 rounded-xl border border-default shadow-sm inline-flex flex-wrap">
           <TabsTrigger value="overview">Overview & Casing</TabsTrigger>
           <TabsTrigger value="formations">Stratigraphy ({formationCount})</TabsTrigger>
+          <TabsTrigger value="logs">Well Logs ({logsData?.log_count || 0})</TabsTrigger>
           <TabsTrigger value="events">Events Timeline ({eventCount})</TabsTrigger>
           <TabsTrigger value="lessons">Lessons Learned ({knowledgeRecords.length})</TabsTrigger>
         </TabsList>
+
 
         {/* ── TAB 1: OVERVIEW & CASING PROGRAM ── */}
         <TabsContent value="overview" className="space-y-6">
@@ -436,8 +449,26 @@ export default function WellDetailsPage() {
           )}
         </TabsContent>
 
+        {/* ── TAB: WELL LOGS & AI LITHOLOGY (Phase 3) ── */}
+        <TabsContent value="logs" className="space-y-6">
+          {logsData && logsData.logs && logsData.logs.length > 0 ? (
+            <WellLogTrackView
+              logs={logsData.logs}
+              wellName={well.name || well.well_id}
+              height={650}
+            />
+          ) : (
+            <EmptyState
+              title="No Wireline Log Records"
+              description="No digital wireline curves or lithology logs are registered for this well."
+              icon={<Activity className="w-10 h-10 text-slate-400" />}
+            />
+          )}
+        </TabsContent>
+
         {/* ── TAB 3: EVENTS TIMELINE ── */}
         <TabsContent value="events" className="space-y-6">
+
           <EventTimeline events={well.events || []} />
         </TabsContent>
 

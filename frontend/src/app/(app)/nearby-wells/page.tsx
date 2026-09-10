@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import { assessLocation } from '@/lib/api';
-import type { LocationAssessment } from '@/lib/types';
-import { Loader2, Search, Target, AlertTriangle, Info, MapPin } from 'lucide-react';
+import { assessLocation, getActiveWellList, getWellSimilarity } from '@/lib/api';
+import type { LocationAssessment, ActiveWell, SimilarityResult } from '@/lib/types';
+import { Loader2, Search, Target, AlertTriangle, Info, MapPin, Sparkles } from 'lucide-react';
 import { ContentLayout, PageHeader } from '@/components/layout';
 import { Card, CardHeader, CardBody } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -17,6 +17,9 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { MetricCard } from '@/components/domain/MetricCard';
 import { WellCard } from '@/components/domain/WellCard';
 import { FilterBar } from '@/components/domain/FilterBar';
+import { ActiveWellSelector } from '@/components/domain/ActiveWellSelector';
+import { SimilarityBreakdownCard } from '@/components/domain/SimilarityBreakdownCard';
+import { cn } from '@/lib/utils';
 
 const MapView = dynamic(() => import('@/components/map/MapView'), {
   ssr: false,
@@ -39,6 +42,12 @@ export default function NearbyWellsPage() {
   const [formation, setFormation] = useState('sandstone');
   const [trajectory, setTrajectory] = useState('vertical');
 
+  // Active well state
+  const [activeWells, setActiveWells] = useState<ActiveWell[]>([]);
+  const [selectedReferenceWellId, setSelectedReferenceWellId] = useState<string | null>(null);
+  const [similarityResults, setSimilarityResults] = useState<SimilarityResult[]>([]);
+  const [activeTab, setActiveTab] = useState<'standard' | 'similarity'>('standard');
+
   const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +57,19 @@ export default function NearbyWellsPage() {
   const [activeFilters, setActiveFilters] = useState<string[]>(['all']);
   const [sortOption, setSortOption] = useState('nearest');
   const [selectedWellId, setSelectedWellId] = useState<string | undefined>();
+
+  const handleActiveWellSelect = (well: ActiveWell | null) => {
+    if (!well) {
+      setSelectedReferenceWellId(null);
+      setSimilarityResults([]);
+      return;
+    }
+    setSelectedReferenceWellId(well.well_id);
+    setLat(well.lat);
+    setLon(well.lon);
+    if (well.total_depth_m) setDepth(well.total_depth_m);
+    if (well.wellbore_trajectory) setTrajectory(well.wellbore_trajectory.toLowerCase());
+  };
 
   const handleAnalyze = async () => {
     setIsLoading(true);
@@ -63,6 +85,22 @@ export default function NearbyWellsPage() {
       });
       setAssessment(data);
       setSelectedWellId(undefined); // Reset selection
+
+      if (selectedReferenceWellId) {
+        try {
+          const simData = await getWellSimilarity({
+            reference_well_id: selectedReferenceWellId,
+            radius_km: radius,
+            top_k: 10,
+          });
+          if (simData && Array.isArray(simData.results)) {
+            setSimilarityResults(simData.results);
+            setActiveTab('similarity');
+          }
+        } catch (simErr) {
+          console.error('Similarity calculation error', simErr);
+        }
+      }
     } catch (err) {
       console.error(err);
       setError('Failed to analyze location and fetch nearby wells.');
@@ -72,6 +110,11 @@ export default function NearbyWellsPage() {
   };
 
   useEffect(() => {
+    getActiveWellList()
+      .then((data) => {
+        if (Array.isArray(data)) setActiveWells(data);
+      })
+      .catch((err) => console.error('Could not fetch active wells', err));
     handleAnalyze();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -139,6 +182,15 @@ export default function NearbyWellsPage() {
       <PageHeader 
         title="Nearby Wells" 
         description="Discover and analyze offset wells in your area" 
+      />
+
+      {/* Active Reference Well Selector */}
+      <ActiveWellSelector
+        wells={activeWells}
+        selectedWellId={selectedReferenceWellId}
+        onSelect={handleActiveWellSelect}
+        isLoading={isLoading}
+        className="mb-6"
       />
 
       {/* Location Config Bar */}
@@ -252,33 +304,89 @@ export default function NearbyWellsPage() {
 
             {/* List (45%) */}
             <Card className="w-full lg:w-[45%] h-[500px] lg:h-full flex flex-col">
-              <CardHeader className="pb-4">
+              <CardHeader className="pb-3">
                 <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2">
-                    <SearchInput 
-                      placeholder="Search wells by name..." 
-                      onSearch={setSearchQuery}
-                      className="flex-1"
-                    />
-                    <Select 
-                      className="w-40" 
-                      value={sortOption} 
-                      onChange={(e) => setSortOption(e.target.value)}
-                    >
-                      <option value="nearest">Nearest First</option>
-                      <option value="events">Most Events</option>
-                      <option value="deepest">Deepest</option>
-                    </Select>
+                  <div className="flex items-center justify-between border-b border-slate-700/60 pb-2">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('standard')}
+                        className={cn(
+                          'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                          activeTab === 'standard'
+                            ? 'bg-slate-700 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        )}
+                      >
+                        Offset Wells ({filteredAndSortedWells.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('similarity')}
+                        className={cn(
+                          'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                          activeTab === 'similarity'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        )}
+                      >
+                        <Sparkles className="w-3 h-3 text-amber-300" />
+                        6-Pillar Similarity ({similarityResults.length})
+                      </button>
+                    </div>
                   </div>
-                  <FilterBar 
-                    filters={FILTER_OPTIONS}
-                    activeFilters={activeFilters}
-                    onToggle={handleFilterToggle}
-                  />
+
+                  {activeTab === 'standard' ? (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <SearchInput 
+                          placeholder="Search wells by name..." 
+                          onSearch={setSearchQuery}
+                          className="flex-1"
+                        />
+                        <Select 
+                          className="w-40" 
+                          value={sortOption} 
+                          onChange={(e) => setSortOption(e.target.value)}
+                        >
+                          <option value="nearest">Nearest First</option>
+                          <option value="events">Most Events</option>
+                          <option value="deepest">Deepest</option>
+                        </Select>
+                      </div>
+                      <FilterBar 
+                        filters={FILTER_OPTIONS}
+                        activeFilters={activeFilters}
+                        onToggle={handleFilterToggle}
+                      />
+                    </>
+                  ) : (
+                    <div className="text-xs text-slate-400">
+                      Multi-dimensional similarity ranked across Geo (30%), Formation (20%), Depth (15%), Trajectory (15%), Logs (10%), and Risk (10%).
+                    </div>
+                  )}
                 </div>
               </CardHeader>
               <CardBody className="flex-1 overflow-y-auto p-4 pt-0 space-y-3 scrollbar-hide">
-                {isLoading ? (
+                {activeTab === 'similarity' ? (
+                  isLoading ? (
+                    Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)
+                  ) : similarityResults.length > 0 ? (
+                    similarityResults.map((sim) => (
+                      <SimilarityBreakdownCard
+                        key={sim.well_id}
+                        result={sim}
+                        isSelected={selectedWellId === sim.well_id}
+                        onSelect={setSelectedWellId}
+                      />
+                    ))
+                  ) : (
+                    <EmptyState
+                      title="No Similarity Data"
+                      description={selectedReferenceWellId ? "No offset wells found within radius to calculate similarity." : "Select an active reference well above to calculate multi-pillar similarity ranking."}
+                    />
+                  )
+                ) : isLoading ? (
                   Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)
                 ) : filteredAndSortedWells.length > 0 ? (
                   filteredAndSortedWells.map((well) => (

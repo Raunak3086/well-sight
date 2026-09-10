@@ -149,23 +149,54 @@ def build_index_from_structured(directory=None):
         source_file = data.get("source_filename", filename.removesuffix("_structured.json"))
         source_pages = data.get("extraction_sources", [])
         page_label = ", ".join(str(page) for page in source_pages) if source_pages else "unknown"
-        lessons = data.get("lessons_learned_text")
+        well_name = data.get("well_name", well_id)
+        field_name = data.get("field_name") or data.get("field", "")
+        basin = data.get("basin", "")
 
         if lessons:
             texts.append(lessons)
-            metadatas.append({"well_id": well_id, "text": lessons,
-                               "source_type": "lessons_learned",
-                               "source_file": source_file, "source_pages": source_pages,
-                               "source_label": f"{well_id} — {source_file}, page(s) {page_label}"})
+            metadatas.append({
+                "evidence_id": f"EV-LESSON-{well_id}",
+                "well_id": well_id,
+                "well_name": well_name,
+                "text": lessons,
+                "source_type": "lessons_learned",
+                "source_file": source_file,
+                "source_pages": source_pages,
+                "source_label": f"{well_id} — {source_file}, page(s) {page_label}",
+                "field": field_name,
+                "basin": basin,
+                "formation": data.get("formation") or (data["formations"][0]["name"] if data.get("formations") else None),
+                "lessons_learned": lessons
+            })
 
-        for event in data.get("drilling_events", []):
+        for ev_idx, event in enumerate(data.get("drilling_events", [])):
             desc = event.get("description")
+            etype = event.get("event_type", "other")
             if desc:
+                page_num = event.get("source_page") or (source_pages[0] if source_pages else 1)
                 texts.append(desc)
-                metadatas.append({"well_id": well_id, "text": desc,
-                                   "source_type": f"event_{event.get('event_type')}",
-                                   "source_file": source_file, "source_pages": source_pages,
-                                   "source_label": f"{well_id} — {source_file}, page(s) {page_label}"})
+                metadatas.append({
+                    "evidence_id": event.get("event_id") or f"EV-{well_id}-{etype}-{ev_idx + 1}",
+                    "well_id": well_id,
+                    "well_name": well_name,
+                    "text": desc,
+                    "source_type": f"event_{etype}",
+                    "event_type": etype,
+                    "source_file": event.get("source_document") or source_file,
+                    "source_page": page_num,
+                    "source_pages": [page_num] if page_num else source_pages,
+                    "source_label": f"{well_name} — {event.get('source_document') or source_file}, page {page_num}",
+                    "formation": event.get("formation"),
+                    "depth_m": event.get("depth_m"),
+                    "severity": event.get("severity", "moderate"),
+                    "field": field_name,
+                    "basin": basin,
+                    "remedial_action": event.get("remedial_action", ""),
+                    "lessons_learned": event.get("lessons_learned", ""),
+                    "parameters": event.get("parameters") or {},
+                    "confidence": event.get("confidence", 1.0)
+                })
 
     print(f"  Embedding {len(texts)} text chunks...")
     t_embed = time.perf_counter()

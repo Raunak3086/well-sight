@@ -13,7 +13,7 @@ import math
 import random
 import time
 from dataclasses import dataclass, field, asdict
-from typing import Optional, AsyncIterator
+from typing import Optional, AsyncIterator, Any
 
 
 @dataclass
@@ -37,6 +37,14 @@ class DrillingDataPoint:
 
     # Anomaly flags (set by anomaly detector)
     anomalies: list = field(default_factory=list)
+
+    # Extended telemetry fields (Phase 4A)
+    ecd: Optional[float] = None                  # Equivalent Circulating Density (ppg)
+    temperature_c: Optional[float] = None        # Downhole/Return Mud Temperature (°C)
+    anomaly_score: Optional[float] = None        # ML Anomaly Score (0.0 to 1.0)
+    anomaly_severity: Optional[str] = None       # normal, warning, high
+    anomaly_flags: list = field(default_factory=list) # Contributing feature deviation flags
+    model_version: Optional[str] = None          # Anomaly detection model version
 
 
 class DrillingSimulator:
@@ -77,6 +85,7 @@ class DrillingSimulator:
         interval_sec: float = 2.0,
         formations: Optional[list] = None,
         anomaly_events: Optional[list] = None,
+        source: Optional[Any] = None,
     ):
         self.well_id = well_id
         self.current_depth = start_depth
@@ -85,6 +94,7 @@ class DrillingSimulator:
         self.interval_sec = interval_sec
         self.formations = formations or self.DEFAULT_FORMATIONS
         self.anomaly_events = anomaly_events or self.DEFAULT_ANOMALY_EVENTS
+        self.source = source
         self._running = False
         self._active_anomaly = None
         self._anomaly_countdown = 0
@@ -105,9 +115,16 @@ class DrillingSimulator:
         return None
 
     def _generate_point(self) -> DrillingDataPoint:
-        """Generates a single data point based on current state."""
+        """Generates a single data point based on current state or historical replay source."""
+        if self.source is not None:
+            pt = self.source.get_next_point()
+            if pt is not None:
+                self.current_depth = pt.depth_m
+                return pt
+
         fm = self._get_formation(self.current_depth)
         noise = lambda base, pct: base * (1 + random.gauss(0, pct))
+
 
         # Base parameters adjusted for formation
         rop = noise(self.base_rop * (1 - fm["hardness"] * 0.6), 0.08)
@@ -176,6 +193,10 @@ class DrillingSimulator:
             depth_increment = (rop / 3600) * self.interval_sec
             self.current_depth += depth_increment
 
+        # Calculate realistic ECD and downhole mud return temperature
+        ecd = round(max(mud_in + (flow / 1500.0) * 0.4, 0.0), 2)
+        temp_c = round(35.0 + (self.current_depth / 100.0) * 2.2 + random.gauss(0, 0.3), 1)
+
         return DrillingDataPoint(
             timestamp=time.time(),
             well_id=self.well_id,
@@ -193,7 +214,10 @@ class DrillingSimulator:
             formation=fm["name"],
             status=status,
             anomalies=anomalies,
+            ecd=ecd,
+            temperature_c=temp_c,
         )
+
 
     async def stream(self) -> AsyncIterator[dict]:
         """Async generator yielding data points at configured interval."""

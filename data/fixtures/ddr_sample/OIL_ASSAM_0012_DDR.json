@@ -1,0 +1,57 @@
+{
+  "document_id": "DOC-DDR-20230415-0012",
+  "well_id": "OIL-ASSAM-0012",
+  "well_name": "Nahorkatiya-12",
+  "document_type": "daily_drilling_report",
+  "document_date": "2023-04-15",
+  "field_name": "Nahorkatiya",
+  "basin": "Upper_Assam",
+  "operator": "OIL",
+  "report_number": "DDR-042",
+  "document_title": "Daily Drilling Report - Nahorkatiya-12 - Day 42",
+  "depth_from_m": 2750.0,
+  "depth_to_m": 2900.0,
+  "latitude": 27.28,
+  "longitude": 95.25,
+  "total_depth_m": 3500.0,
+  "wellbore_trajectory": "directional",
+  "rig_type": "land rig",
+  "pore_pressure_ppg": 10.4,
+  "fracture_gradient_ppg": 14.8,
+  "formations": [
+    {
+      "name": "Tipam Sandstone",
+      "top_depth_m": 2600.0,
+      "base_depth_m": 3100.0,
+      "lithology": "Sandstone"
+    }
+  ],
+  "drilling_events": [
+    {
+      "event_id": "EVT-20230415-001",
+      "event_type": "kick",
+      "depth_m": 2850.0,
+      "start_depth_m": 2848.0,
+      "end_depth_m": 2852.0,
+      "formation": "Tipam Sandstone",
+      "severity": "moderate",
+      "mud_weight_ppg": 10.4,
+      "npt_hours": 14.5,
+      "description": "Gas influx of 18 bbl detected during connection at 2850 m. Pit gain noticed immediately. Annular BOP shut in. SIDPP=380 psi, SICP=520 psi. Circulated influx out using Driller's Method with 11.2 ppg kill mud.",
+      "remedial_action": "Shut in well on annular preventer; recorded shut-in pressures; performed Driller's Method 2-circulation kill procedure; raised mud weight from 10.4 ppg to 11.2 ppg.",
+      "lessons_learned": "Monitor active pit levels closely when penetrating Tipam sandstone porous intervals; maintain kill sheet updated every shift.",
+      "parameters": {
+        "influx_volume_bbl": 18.0,
+        "sicp_psi": 520.0,
+        "sidpp_psi": 380.0,
+        "kill_mud_ppg": 11.2
+      },
+      "source_document": "OIL_ASSAM_0012_DDR_20230415.pdf",
+      "source_page": 3,
+      "confidence": 0.95,
+      "is_demo": true
+    }
+  ],
+  "lessons_learned_text": "Kick event at 2850m in Tipam Sandstone: Gas influx of 18 bbl circulated out using Driller's Method with 11.2 ppg kill mud. Maintain kill sheet updated every shift.",
+  "is_demo": true
+}

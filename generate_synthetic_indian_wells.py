@@ -186,14 +186,34 @@ def generate_well(well_index: int, basin_name: str, basin: dict) -> dict:
             "stuck_pipe": "Differential/mechanical sticking, worked pipe and pumped pill to free",
         }
 
-        drilling_events.append({
+        remedial_actions = {
+            "kick": "Shut-in well via annular BOP, performed Driller's Method kill with weighted mud",
+            "loss_circulation": "Pumped 40 bbl calcium carbonate + mica LCM pill, reduced circulation rate",
+            "stuck_pipe": "Worked string with max allowable overpull, spotted pipe-freeing surfactant pill",
+        }
+
+        ev_dict = {
             "event_type": event_type,
             "depth_m": depth,
             "description": descriptions[event_type],
             "npt_hours": npt_hours,
             "mud_weight_ppg": mud_weight,
             "severity": severity,
-        })
+            "remedial_action": remedial_actions[event_type],
+        }
+
+        if event_type == "loss_circulation":
+            ev_dict["start_depth_m"] = round(depth - random.uniform(2, 8), 1)
+            ev_dict["end_depth_m"] = round(depth + random.uniform(5, 20), 1)
+            ev_dict["volume_lost_bbl"] = round(random.uniform(25, 280), 1)
+            ev_dict["lcm_pill"] = "Mica + CaCO3 (40 bbl)"
+        elif event_type == "kick":
+            ev_dict["influx_volume_bbl"] = round(random.uniform(5, 35), 1)
+            ev_dict["sicp_psi"] = round(random.uniform(250, 850), 1)
+            ev_dict["sidpp_psi"] = round(random.uniform(150, 550), 1)
+            ev_dict["formation"] = reactive_zones[0]["name"] if reactive_zones else "Tipam Sandstone"
+
+        drilling_events.append(ev_dict)
 
     equipment = random.sample(EQUIPMENT_POOL, k=random.randint(3, 6))
 
@@ -234,6 +254,10 @@ def generate_well(well_index: int, basin_name: str, basin: dict) -> dict:
         "lessons_learned_text": lessons_learned_text,
         "_synthetic": True,
         "_basin": basin_name,
+        "basin": basin_name,
+        "operator": "OIL",
+        "status": "historical",
+        "well_type": "development",
     }
 
 
