@@ -45,9 +45,18 @@ export function eventIcon(type: string): string {
 
 export function lithologyColor(lithology: string): string {
   const l = (lithology || '').toLowerCase();
+  if (l.includes('sandstone/shale') || l.includes('sand/shale')) return '#d97706';
   if (l.includes('sand')) return '#f59e0b';
   if (l.includes('shale') || l.includes('clay')) return '#6b7280';
+  if (l.includes('chalk')) return '#38bdf8';
   if (l.includes('lime') || l.includes('carbonate')) return '#3b82f6';
   if (l.includes('dolo')) return '#8b5cf6';
+  if (l.includes('marl')) return '#84cc16';
+  if (l.includes('anhydrite')) return '#ec4899';
+  if (l.includes('halite') || l.includes('salt')) return '#c084fc';
+  if (l.includes('coal')) return '#1e293b';
+  if (l.includes('tuff')) return '#14b8a6';
+  if (l.includes('basement')) return '#475569';
   return '#94a3b8';
 }
+

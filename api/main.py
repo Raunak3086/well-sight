@@ -8,8 +8,12 @@ import shutil
 import time
 from pathlib import Path
 from uuid import uuid4
-from typing import List, Optional
+from typing import List, Optional, Dict, Any, Union
+import logging
+import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 # Import our modules
 from ingestion.router import process_document
@@ -17,6 +21,14 @@ from extraction.llm_extract import process_raw_json
 from graph.loader import load_well_to_graph
 from graph.offset_edges import compute_offset_edges
 from search.faiss_index import FAISSIndex, build_index_from_structured
+from search.hybrid_retriever import HybridRetriever
+from search.models import RAGSearchRequest, RAGSearchResponse, IngestValidateResponse
+from extraction.ddr_extractor import extract_and_validate_ddr
+from recommendation import (
+    RecommendationRequest,
+    RecommendationResponse,
+    get_recommendation_engine,
+)
 from geo.map_view import (generate_offset_map, get_nearby_well_ids,
                           compute_offset_stats, validate_location)
 from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
@@ -39,7 +51,29 @@ from realtime.simulator import DrillingSimulator
 from realtime.alert_engine import AlertEngine
 from fastapi.middleware.cors import CORSMiddleware
 from api.job_store import JobStore
+from similarity.models import (
+    ActiveWell,
+    SimilarityRequest,
+    SimilarityResponse,
+    SimilarityResult,
+)
+from similarity.similarity_engine import (
+    rank_similar_wells,
+    compute_well_similarity,
+    normalize_weights,
+)
+from ml.lithology import predict_lithology
+from realtime.feature_engine import RollingFeatureEngine
+from realtime.sources import VolveTelemetrySource
+from ml.anomaly.isolation_forest import DrillingAnomalyDetector
+from ml.lost_circulation import get_loss_classifier, LostCirculationClassifier, LossPredictionResult
+from ml.kick import get_kick_detector, KickDetector, KickPredictionResult
+from ml.stuck_pipe import get_stuck_pipe_engine, StuckPipeRiskEngine, StuckPipeRiskResult
+from ml.pressure import get_pressure_engine, PressureEngine, PressurePredictionResult, PressureProfile
+from ml.explainability import SHAPExplainer, FeatureExplanation
+from risk import get_central_risk_engine, CentralRiskEngine, CentralRiskResult, DepthCorridorResult
 import re
+
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "100")) * 1024 * 1024
@@ -91,6 +125,14 @@ OPENAPI_TAGS = [
     {
         "name": "Audit & Observability",
         "description": "Tamper-evident audit trail query endpoint and operational system performance telemetry metrics.",
+    },
+    {
+        "name": "Hazard & Risk",
+        "description": "Specialized drilling hazard prediction (lost circulation, kicks, stuck pipe), formation pressure windows, SHAP explanations, and ahead-of-bit corridor risk.",
+    },
+    {
+        "name": "Recommendations & Mitigation",
+        "description": "Grounded operational guidance synthesizing empirical offset well evidence (HISTORICAL_DDR) with deterministic API RP 59 / IADC engineering rules (ENGINEERING_RULE).",
     },
 ]
 
@@ -203,9 +245,10 @@ def set_pipeline_status(doc_id: str, status: dict) -> None:
     persisted = job_store.set(doc_id, status)
     pipeline_status[doc_id] = persisted
 
-# Initialize search index (graceful cold-start)
+# Initialize search index and hybrid retriever (graceful cold-start)
 search_index = FAISSIndex()
 search_index.load()
+hybrid_retriever = HybridRetriever(faiss_index=search_index)
 
 # ── Pydantic models ─────────────────────────────────────────────────────────
 
@@ -246,6 +289,24 @@ class LocationQuery(BaseModel):
         if not -180 <= v <= 180:
             raise ValueError('Longitude must be between -180 and 180')
         return v
+
+
+class LithologyPredictionRequest(BaseModel):
+    depth_m: Optional[float] = 1500.0
+    gr: float
+    rhob: float
+    nphi: float
+    rdep: float
+    dtc: Optional[float] = None
+    cali: Optional[float] = None
+    pef: Optional[float] = None
+
+
+class LithologyPredictionResponse(BaseModel):
+    predicted_lithology: str
+    confidence: float
+    probabilities: dict[str, float]
+    model_type: str
 
 
 # ── Background pipeline ─────────────────────────────────────────────────────
@@ -524,6 +585,106 @@ def get_ingestion_history(limit: int = 20, _user: dict = Depends(get_current_use
     return {"history": jobs}
 
 
+@app.post(
+    "/ingest/validate",
+    tags=["Ingestion Pipeline"],
+    summary="Validate & Preview DDR Document Extraction",
+    description="Preview mode endpoint. Accepts an uploaded document or text payload, extracts structured entities and events, computes confidence scores, and returns validation warnings without persisting to the database.",
+    responses=COMMON_AUTH_RESPONSES,
+    response_model=IngestValidateResponse,
+)
+async def validate_ingestion_endpoint(
+    request: Request,
+    file: Optional[UploadFile] = File(None),
+    _user: dict = Depends(get_current_user),
+):
+    content_type = request.headers.get("content-type", "").lower()
+    if "application/json" in content_type:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        raw_text = body.get("raw_text") or body.get("text") or ""
+        filename = body.get("filename", "payload.txt")
+        if not raw_text:
+            raise HTTPException(status_code=400, detail="raw_text cannot be empty in JSON payload.")
+        return extract_and_validate_ddr(raw_text, filename=filename, is_file=False)
+
+    if file:
+        filename = file.filename or "uploaded_document"
+        contents = await file.read()
+        try:
+            text = contents.decode("utf-8")
+            return extract_and_validate_ddr(text, filename=filename, is_file=False)
+        except UnicodeDecodeError:
+            temp_path = os.path.join(BASE_DIR, "data", "raw_uploads", f"preview_{uuid4().hex}_{filename}")
+            os.makedirs(os.path.dirname(temp_path), exist_ok=True)
+            with open(temp_path, "wb") as f:
+                f.write(contents)
+            try:
+                return extract_and_validate_ddr(temp_path, filename=filename, is_file=True)
+            finally:
+                if os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception:
+                        pass
+
+    raise HTTPException(status_code=400, detail="Either a file upload or JSON payload with 'raw_text' is required.")
+
+
+@app.get(
+    "/wells/active/list",
+    tags=["Wells & Geospatial"],
+    summary="List Active and Offset Wells for Selection",
+    description="Authenticated endpoint. Returns all registered wells with spatial coordinates, basin, field, and status for the active well selector.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def list_active_wells(_user: dict = Depends(get_current_user)):
+    from graph.loader import get_driver
+    from data_foundation.master_schema import load_wells_master
+    
+    wells = []
+    try:
+        driver = get_driver()
+        with driver.session() as session:
+            query = """
+            MATCH (w:Well)
+            WHERE w.lat IS NOT NULL AND w.lon IS NOT NULL
+            RETURN w.well_id AS well_id, w.name AS name, w.lat AS lat, w.lon AS lon,
+                   COALESCE(w.basin, '') AS basin, COALESCE(w.field, w.field_name, '') AS field,
+                   COALESCE(w.status, 'historical') AS status,
+                   w.total_depth_m AS total_depth_m, w.wellbore_trajectory AS wellbore_trajectory
+            ORDER BY w.name
+            """
+            result = session.run(query)
+            for r in result:
+                wells.append(r.data())
+        driver.close()
+    except Exception:
+        pass
+
+    if not wells:
+        df = load_wells_master()
+        if not df.empty:
+            for _, row in df.iterrows():
+                lat_val = row.get("latitude")
+                lon_val = row.get("longitude")
+                if pd.notna(lat_val) and pd.notna(lon_val):
+                    wells.append({
+                        "well_id": str(row.get("well_id")),
+                        "name": str(row.get("well_name") or row.get("well_id")),
+                        "lat": float(lat_val),
+                        "lon": float(lon_val),
+                        "basin": str(row.get("basin", "")),
+                        "field": str(row.get("field_name", "")),
+                        "status": str(row.get("status", "historical")),
+                        "total_depth_m": float(row["total_depth_m"]) if pd.notna(row.get("total_depth_m")) else None,
+                        "wellbore_trajectory": str(row.get("wellbore_trajectory", "")) if pd.notna(row.get("wellbore_trajectory")) else None,
+                    })
+    return wells
+
+
 @app.get(
     "/wells/nearby",
     tags=["Wells & Geospatial"],
@@ -534,7 +695,21 @@ def get_ingestion_history(limit: int = 20, _user: dict = Depends(get_current_use
         422: {"description": "Validation Error: Coordinates or radius out of valid range"},
     },
 )
-def get_nearby_wells(lat: float, lon: float, radius_km: float = 10.0, _user: dict = Depends(get_current_user)):
+def get_nearby_wells(
+    lat: float = 27.4728,
+    lon: float = 94.912,
+    radius_km: float = 10.0,
+    reference_well_id: Optional[str] = None,
+    _user: dict = Depends(get_current_user),
+):
+    if reference_well_id:
+        try:
+            ref_well = get_well_by_id(reference_well_id, _user=_user)
+            if ref_well.get("lat") is not None and ref_well.get("lon") is not None:
+                lat = float(ref_well["lat"])
+                lon = float(ref_well["lon"])
+        except Exception:
+            pass
     try:
         validate_location(lat, lon, radius_km)
     except ValueError as exc:
@@ -608,6 +783,189 @@ def get_well_by_id(well_id: str, _user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=f"Failed to fetch well: {e}")
     finally:
         driver.close()
+
+
+@app.post(
+    "/wells/similarity",
+    tags=["Wells & Geospatial"],
+    summary="Compute Multi-Dimensional Well Similarity",
+    description="Authenticated endpoint. Ranks nearby candidate offset wells against an active reference well across 6 weighted pillars (geo, formation, depth, trajectory, logs, risk).",
+    response_model=SimilarityResponse,
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        400: {"description": "Missing reference_well_id or active_well"},
+        404: {"description": "Reference well not found"},
+    },
+)
+def compute_similarity(
+    req: SimilarityRequest,
+    _user: dict = Depends(get_current_user),
+    _limiter: None = Depends(limiter_expensive),
+):
+    ref_id = req.reference_well_id
+    if not ref_id and req.active_well:
+        ref_id = req.active_well.get("well_id") if isinstance(req.active_well, dict) else getattr(req.active_well, "well_id", None)
+    if not ref_id:
+        raise HTTPException(status_code=400, detail="Missing reference_well_id or active_well")
+
+    from geo.map_view import _fetch_wells_with_events
+    from graph.offset_edges import haversine
+    all_wells = _fetch_wells_with_events()
+    ref_well = next((w for w in all_wells if (w.get("id") == ref_id or w.get("well_id") == ref_id)), None)
+
+    if not ref_well:
+        try:
+            ref_well = get_well_by_id(ref_id, _user=_user)
+        except Exception:
+            raise HTTPException(status_code=404, detail=f"Reference well '{ref_id}' not found")
+
+    ref_lat = ref_well.get("lat")
+    ref_lon = ref_well.get("lon")
+    ref_name = ref_well.get("name") or ref_well.get("well_name") or ref_id
+
+    candidates_with_distance = []
+    for w in all_wells:
+        cand_id = w.get("id") or w.get("well_id")
+        if cand_id == ref_id:
+            continue
+        c_lat = w.get("lat")
+        c_lon = w.get("lon")
+        if c_lat is None or c_lon is None or ref_lat is None or ref_lon is None:
+            continue
+        dist = haversine(ref_lat, ref_lon, c_lat, c_lon)
+        if dist <= req.radius_km:
+            cand_copy = dict(w)
+            cand_copy["distance_km"] = dist
+            candidates_with_distance.append(cand_copy)
+
+    ranked = rank_similar_wells(
+        reference_well=ref_well,
+        candidate_wells=candidates_with_distance,
+        max_radius_km=req.radius_km,
+        top_k=req.top_k,
+        weights=req.weights,
+    )
+
+    return SimilarityResponse(
+        reference_well_id=ref_id,
+        reference_well_name=ref_name,
+        total_candidates=len(candidates_with_distance),
+        weights_used=normalize_weights(req.weights),
+        results=ranked,
+    )
+
+
+@app.get(
+    "/wells/{well_id}/similar",
+    tags=["Wells & Geospatial"],
+    summary="Get Most Similar Offset Wells",
+    description="Authenticated convenience endpoint. Returns the top-k most similar offset wells for the given well_id across the 6-pillar similarity index.",
+    response_model=SimilarityResponse,
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        404: {"description": "Well not found"},
+    },
+)
+def get_similar_wells_by_id(
+    well_id: str,
+    radius_km: float = 50.0,
+    top_k: int = 10,
+    _user: dict = Depends(get_current_user),
+    _limiter: None = Depends(limiter_expensive),
+):
+    req = SimilarityRequest(reference_well_id=well_id, radius_km=radius_km, top_k=top_k)
+    return compute_similarity(req, _user=_user, _limiter=_limiter)
+
+
+@app.get(
+    "/wells/{well_id}/logs",
+    tags=["Wells & Geospatial"],
+    summary="Get Well Wireline Log Tracks",
+    description="Authenticated endpoint. Returns continuous depth-indexed wireline log curves (GR, RHOB, NPHI, RDEP, DTC, CALI, PEF) and corresponding predicted lithology for multi-track visualization.",
+    responses={
+        **COMMON_AUTH_RESPONSES,
+        404: {"description": "Well not found"},
+    },
+)
+def get_well_logs(
+    well_id: str,
+    _user: dict = Depends(get_current_user),
+):
+    import numpy as np
+    from data_foundation.master_schema import load_wireline_master
+    df = load_wireline_master()
+    if not df.empty and "well_id" in df.columns:
+        well_df = df[df["well_id"] == well_id].sort_values("depth_m")
+        if not well_df.empty:
+            logs = well_df.to_dict(orient="records")
+            depths = [r["depth_m"] for r in logs]
+            return {
+                "well_id": well_id,
+                "log_count": len(logs),
+                "depth_range": [min(depths), max(depths)],
+                "logs": logs,
+            }
+
+    # If master parquet has no logs for this well, synthesize continuous log tracks based on well's formations
+    try:
+        well_data = get_well_by_id(well_id, _user=_user)
+    except Exception:
+        raise HTTPException(status_code=404, detail=f"Well '{well_id}' not found")
+
+    td = well_data.get("total_depth_m") or 3000.0
+    formations = well_data.get("formations", [])
+
+    start_d = 200.0
+    end_d = float(td)
+    sample_depths = np.arange(start_d, end_d, 10.0)
+
+    litho_signatures = {
+        "sandstone": {"gr": 35.0, "rhob": 2.35, "nphi": 0.20, "rdep": 25.0, "dtc": 80.0, "cali": 8.5, "pef": 2.1, "pred": "Sandstone"},
+        "shale": {"gr": 115.0, "rhob": 2.58, "nphi": 0.35, "rdep": 4.5, "dtc": 110.0, "cali": 9.2, "pef": 3.2, "pred": "Shale"},
+        "limestone": {"gr": 20.0, "rhob": 2.71, "nphi": 0.08, "rdep": 85.0, "dtc": 55.0, "cali": 8.5, "pef": 5.0, "pred": "Limestone"},
+        "dolomite": {"gr": 22.0, "rhob": 2.85, "nphi": 0.12, "rdep": 110.0, "dtc": 50.0, "cali": 8.5, "pef": 3.1, "pred": "Dolomite"},
+        "coal": {"gr": 30.0, "rhob": 1.45, "nphi": 0.55, "rdep": 40.0, "dtc": 135.0, "cali": 9.5, "pef": 0.8, "pred": "Coal"},
+    }
+
+    logs = []
+    rng = np.random.default_rng(abs(hash(well_id)) % (2**32))
+
+    for d in sample_depths:
+        fmt_litho = "shale"
+        for fmt in formations:
+            top = fmt.get("top_depth_m") or 0.0
+            base = fmt.get("base_depth_m") or td
+            if top <= d <= base:
+                fmt_litho = (fmt.get("lithology") or "shale").lower()
+                break
+
+        sig = litho_signatures.get(fmt_litho, litho_signatures["shale"])
+        gr_val = float(np.clip(sig["gr"] + rng.normal(0, 8), 10, 200))
+        rhob_val = float(np.clip(sig["rhob"] + rng.normal(0, 0.04), 1.2, 3.0))
+        nphi_val = float(np.clip(sig["nphi"] + rng.normal(0, 0.02), 0.01, 0.6))
+        rdep_val = float(max(0.5, sig["rdep"] * (1.0 + rng.normal(0, 0.15))))
+        dtc_val = float(np.clip(sig["dtc"] + rng.normal(0, 5), 40, 150))
+        cali_val = float(np.clip(sig["cali"] + rng.normal(0, 0.2), 7.5, 12))
+        pef_val = float(np.clip(sig["pef"] + rng.normal(0, 0.3), 1.0, 7.0))
+
+        logs.append({
+            "depth_m": round(float(d), 1),
+            "gr": round(gr_val, 1),
+            "rhob": round(rhob_val, 2),
+            "nphi": round(nphi_val, 3),
+            "rdep": round(rdep_val, 2),
+            "dtc": round(dtc_val, 1),
+            "cali": round(cali_val, 2),
+            "pef": round(pef_val, 2),
+            "predicted_lithology": sig["pred"],
+        })
+
+    return {
+        "well_id": well_id,
+        "log_count": len(logs),
+        "depth_range": [float(sample_depths[0]), float(sample_depths[-1])] if len(sample_depths) > 0 else [0.0, 0.0],
+        "logs": logs,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1007,6 +1365,51 @@ def chat_rag(
     }
 
 
+@app.post(
+    "/rag/search",
+    tags=["Knowledge & RAG"],
+    summary="Evidence-Backed Hybrid Vector + BM25 + GraphRAG Search",
+    description="Authenticated endpoint. Executes hybrid retrieval combining dense FAISS embeddings, BM25 lexical ranking, and strict metadata filtering (well, formation, event type, depth range). Expands graph context via Neo4j and returns verified EvidenceItem and SourceCitation objects.",
+    responses=COMMON_AUTH_RESPONSES,
+    response_model=RAGSearchResponse,
+)
+def rag_search_endpoint(
+    req: RAGSearchRequest,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
+    query_clean = req.query.strip()
+    if not query_clean:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+    try:
+        response = hybrid_retriever.search(req)
+        return response
+    except Exception as exc:
+        logger.error(f"GraphRAG search failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Hybrid search failed: {exc}")
+
+
+@app.post(
+    "/recommendations/generate",
+    tags=["Recommendations & Mitigation"],
+    summary="Generate Grounded Mitigation Recommendations",
+    description="Authenticated endpoint. Synthesizes empirical offset well evidence (HISTORICAL_DDR) with deterministic API RP 59 / IADC well-control engineering rules (ENGINEERING_RULE) to produce prioritized mitigation guidance with full citation provenance, ranking score breakdowns, and safety escalation guardrails.",
+    responses=COMMON_AUTH_RESPONSES,
+    response_model=RecommendationResponse,
+)
+def generate_recommendations_endpoint(
+    req: RecommendationRequest,
+    _user: dict = Depends(get_current_user),
+    _rate_limit: None = Depends(limiter_expensive),
+):
+    try:
+        engine = get_recommendation_engine()
+        return engine.generate_recommendations(req)
+    except Exception as exc:
+        logger.error(f"Recommendation generation failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Recommendation engine error: {exc}")
+
+
 # ── Existing endpoints (backward compatible) ────────────────────────────────
 
 @app.post(
@@ -1047,14 +1450,57 @@ def get_feature_importances(_user: dict = Depends(get_current_user)):
     return df.to_dict(orient="records")
 
 
+@app.post(
+    "/ml/predict_lithology",
+    tags=["Machine Learning"],
+    summary="Predict Lithology from Wireline Logs",
+    description="Authenticated endpoint. Classifies geological lithology (Sandstone, Shale, Limestone, Dolomite, Chalk, Marl, etc.) from wireline log measurements (GR, RHOB, NPHI, RDEP, DTC, CALI, PEF) using ML models trained on FORCE 2020.",
+    response_model=LithologyPredictionResponse,
+    responses=COMMON_AUTH_RESPONSES,
+)
+def predict_lithology_endpoint(
+    req: LithologyPredictionRequest,
+    _user: dict = Depends(get_current_user),
+    _limiter: None = Depends(limiter_expensive),
+):
+    features = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    res = predict_lithology(features)
+    return LithologyPredictionResponse(**res)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # REAL-TIME DRILLING SIMULATION & ALERTS
 # Fulfills PS-26121 requirement (vi): real-time alerts & recommendations
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Global simulator and alert engine instances
+# Global simulator, alert engine, rolling feature engine, and anomaly detector instances
 _simulator: Optional[DrillingSimulator] = None
 _alert_engine = AlertEngine()
+_rolling_engine = RollingFeatureEngine(window_size=20)
+_anomaly_detector: Optional[DrillingAnomalyDetector] = None
+
+def get_anomaly_detector() -> DrillingAnomalyDetector:
+    global _anomaly_detector
+    if _anomaly_detector is None:
+        _anomaly_detector = DrillingAnomalyDetector.load_or_train()
+    return _anomaly_detector
+
+def _enrich_point_with_anomaly(point: dict) -> dict:
+    """Enriches a telemetry dictionary with rolling features and ML anomaly detection."""
+    try:
+        detector = get_anomaly_detector()
+        feat_dict = _rolling_engine.add_point(point)
+        res = detector.predict(feat_dict)
+        point["anomaly_score"] = res.anomaly_score
+        point["anomaly_severity"] = res.severity
+        point["anomaly_flags"] = res.flags
+        point["model_version"] = res.model_version
+    except Exception as e:
+        logger.warning(f"ML anomaly evaluation skipped: {e}")
+        point["anomaly_score"] = 0.0
+        point["anomaly_severity"] = "normal"
+        point["anomaly_flags"] = []
+    return point
 
 
 class SimulatorConfig(BaseModel):
@@ -1063,6 +1509,7 @@ class SimulatorConfig(BaseModel):
     target_depth: float = 3200.0
     base_rop: float = 15.0
     interval_sec: float = 2.0
+
     # Optional: set offset baselines for alerts
     lat: Optional[float] = None
     lon: Optional[float] = None
@@ -1167,6 +1614,89 @@ def stop_simulator(_user: dict = Depends(require_role("admin", "engineer"))):
     return {"status": "not_running"}
 
 
+class ReplayConfig(BaseModel):
+    well_id: str = "VOLVE-01"
+    source_dataset: str = "volve"  # "volve" or "synthetic"
+    playback_speed: float = 1.0    # 1.0, 2.0, 5.0, 10.0
+    file_path: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    radius_km: Optional[float] = 10.0
+
+
+@app.post(
+    "/realtime/replay/start",
+    tags=["Realtime Operations"],
+    summary="Start Historical Telemetry Replay [Engineer/Admin]",
+    description="Role: Engineer or Admin required. Starts historical drilling telemetry playback (e.g. Volve dataset or fixture) with configurable speed multiplier (1x, 2x, 5x, 10x).",
+    responses=RBAC_ENGINEER_RESPONSES,
+)
+def start_replay(config: ReplayConfig, _user: dict = Depends(require_role("admin", "engineer"))):
+    """Starts historical drilling telemetry replay."""
+    global _simulator, _alert_engine, _rolling_engine
+    _rolling_engine.reset()
+
+    speed = max(1.0, min(config.playback_speed, 10.0))
+    interval_sec = max(0.1, 2.0 / speed)
+
+    if config.source_dataset.lower() == "volve":
+        source = VolveTelemetrySource(
+            file_path=config.file_path,
+            well_id=config.well_id,
+            playback_speed=speed,
+        )
+        _simulator = DrillingSimulator(
+            well_id=config.well_id,
+            interval_sec=interval_sec,
+            source=source,
+        )
+    else:
+        _simulator = DrillingSimulator(
+            well_id=config.well_id,
+            interval_sec=interval_sec,
+        )
+
+    _simulator.start()
+
+    # Load offset baselines for alert engine if location provided
+    if config.lat is not None and config.lon is not None:
+        try:
+            _, nearby = generate_offset_map(config.lat, config.lon, config.radius_km)
+            stats = compute_offset_stats(nearby)
+            _alert_engine = AlertEngine(offset_baselines=stats)
+        except Exception:
+            _alert_engine = AlertEngine()
+    else:
+        _alert_engine = AlertEngine()
+
+    is_fixture = getattr(getattr(_simulator, "source", None), "is_fixture_data", False)
+
+    log_audit_event(
+        action="replay_started",
+        resource="simulator",
+        user=_user,
+        method="POST",
+        endpoint="/realtime/replay/start",
+        status="success",
+        details={
+            "well_id": config.well_id,
+            "source": config.source_dataset,
+            "speed": speed,
+            "is_fixture": is_fixture,
+        },
+    )
+
+    return {
+        "status": "started",
+        "well_id": config.well_id,
+        "source_dataset": config.source_dataset,
+        "playback_speed": speed,
+        "interval_sec": interval_sec,
+        "is_fixture_data": is_fixture,
+    }
+
+
+
 @app.get(
     "/realtime/snapshot",
     tags=["Realtime Operations"],
@@ -1182,6 +1712,7 @@ def get_snapshot(_user: dict = Depends(get_current_user)):
     if not _simulator or not getattr(_simulator, "running", False):
         raise HTTPException(status_code=400, detail="Simulator not started.")
     point = _simulator.get_snapshot()
+    point = _enrich_point_with_anomaly(point)
     alerts = _alert_engine.evaluate(point)
     return {
         "data": point,
@@ -1243,6 +1774,7 @@ async def websocket_realtime(websocket: WebSocket, token: Optional[str] = Query(
 
     try:
         async for point in _simulator.stream():
+            point = _enrich_point_with_anomaly(point)
             alerts = _alert_engine.evaluate(point)
             message = {
                 "type": "drilling_data",
@@ -1288,11 +1820,13 @@ async def sse_realtime(
         async for point in sim.stream():
             if await request.is_disconnected():
                 break
+            point = _enrich_point_with_anomaly(point)
             alerts = _alert_engine.evaluate(point)
             data = json_module.dumps({
                 "data": point,
                 "alerts": [a.to_dict() for a in alerts],
             })
+
             yield f"data: {data}\n\n"
             count += 1
             if max_points is not None and count >= max_points:
@@ -1878,6 +2412,334 @@ def predict_ensemble_endpoint(req: RiskQuery, _user: dict = Depends(get_current_
     if "error" in result:
         raise HTTPException(status_code=503, detail=result["error"])
     return result
+
+
+class AnomalyDetectionRequest(BaseModel):
+    point: Dict[str, Any]
+    history: Optional[List[Dict[str, Any]]] = None
+
+
+class AnomalyDetectionResponse(BaseModel):
+    anomaly_score: float
+    is_anomaly: bool
+    severity: str
+    flags: List[str]
+    model_version: str
+
+
+@app.post(
+    "/ml/detect_anomaly",
+    tags=["Machine Learning"],
+    summary="Detect Real-Time Drilling Anomalies",
+    description="Authenticated endpoint. Evaluates a real-time drilling telemetry frame with optional rolling history against the Isolation Forest anomaly detector.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def detect_anomaly(req: AnomalyDetectionRequest, _user: dict = Depends(get_current_user)) -> AnomalyDetectionResponse:
+    detector = get_anomaly_detector()
+
+    # If history is provided, populate a local rolling engine
+    if req.history and len(req.history) > 0:
+        local_engine = RollingFeatureEngine(window_size=max(20, len(req.history) + 1))
+        for hist_pt in req.history:
+            local_engine.add_point(hist_pt)
+        feat_dict = local_engine.add_point(req.point)
+    else:
+        feat_dict = _rolling_engine.compute_features(req.point)
+
+    res = detector.predict(feat_dict)
+    return AnomalyDetectionResponse(
+        anomaly_score=res.anomaly_score,
+        is_anomaly=res.is_anomaly,
+        severity=res.severity,
+        flags=res.flags,
+        model_version=res.model_version,
+    )
+
+
+# ── Phase 4B: Hazard Prediction, Pressure & Central Risk Endpoints ───────────
+
+class LostCirculationRequest(BaseModel):
+    telemetry: Dict[str, Any]
+    explain: bool = False
+
+
+class LostCirculationResponse(BaseModel):
+    probabilities: Dict[str, float]
+    predicted_severity: str
+    confidence: float
+    model_version: str
+    dataset_source: str
+    is_demo: bool
+    feature_availability: Dict[str, bool]
+    top_factors: Optional[List[Dict[str, Any]]] = None
+
+
+class KickPredictionRequest(BaseModel):
+    telemetry: Dict[str, Any]
+    explain: bool = False
+
+
+class KickPredictionResponse(BaseModel):
+    kick_probability: float
+    is_kick_risk: bool
+    indicators: List[str]
+    model_version: str
+    dataset_source: str
+    is_demo: bool
+    feature_contributions: Dict[str, float]
+    top_factors: Optional[List[Dict[str, Any]]] = None
+
+
+class StuckPipeRequest(BaseModel):
+    telemetry: Dict[str, Any]
+    historical_offset_events: Optional[List[Dict[str, Any]]] = None
+
+
+class StuckPipeResponse(BaseModel):
+    overall_risk: float
+    mechanical_risk: float
+    differential_risk: float
+    packoff_risk: float
+    historical_proximity: float
+    risk_level: str
+    indicators: List[str]
+    model_version: str
+    is_engineering_index: bool
+
+
+class PressurePredictionRequest(BaseModel):
+    telemetry: Dict[str, Any]
+
+
+class PressurePredictionResponse(BaseModel):
+    depth_m: float
+    pore_pressure_ppg: float
+    fracture_gradient_ppg: float
+    mud_weight_ppg: float
+    ecd_ppg: float
+    kick_margin_ppg: float
+    trip_margin_ppg: float
+    fracture_margin_ppg: float
+    model_version: str
+    is_demo: bool
+
+
+class CentralRiskRequest(BaseModel):
+    stuck_pipe_risk: Optional[float] = None
+    loss_probability: Optional[float] = None
+    kick_probability: Optional[float] = None
+    anomaly_score: Optional[float] = None
+    historical_risk: Optional[float] = None
+    weights: Optional[Dict[str, float]] = None
+    top_factors: Optional[List[Dict[str, Any]]] = None
+    model_versions: Optional[Dict[str, str]] = None
+
+
+class DepthCorridorRequest(BaseModel):
+    active_well_id: str
+    current_depth_m: float
+    lookahead_m: Optional[float] = 100.0
+    formation: Optional[str] = None
+
+
+@app.post(
+    "/ml/predict_lost_circulation",
+    tags=["Machine Learning", "Hazard & Risk"],
+    summary="Predict Lost Circulation Severity [XGBoost 5-Class]",
+    description="Authenticated endpoint. Evaluates telemetry using supervised XGBoost classifier predicting probabilities across None, Seepage, Partial, Severe, and Total loss with optional SHAP explainability.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def predict_lost_circulation_endpoint(
+    req: LostCirculationRequest,
+    _user: dict = Depends(get_current_user),
+) -> LostCirculationResponse:
+    clf = get_loss_classifier()
+    res = clf.predict(req.telemetry)
+
+    top_factors = None
+    if req.explain or res.predicted_severity in ("severe", "total") or res.probabilities.get("severe", 0.0) >= 0.30:
+        try:
+            import pandas as pd
+            row_dict = {feat: float(req.telemetry.get(feat, 0.0)) for feat in clf.feature_names}
+            X_df = pd.DataFrame([row_dict], columns=clf.feature_names)
+            explainer = SHAPExplainer(clf.model, clf.feature_names)
+            target_idx = 3 if res.predicted_severity in ("severe", "total") else None
+            explanations = explainer.explain(X_df, target_class_idx=target_idx, top_k=6)
+            top_factors = [e.to_dict() for e in explanations]
+        except Exception as e:
+            logger.warning("SHAP explanation error for lost circulation: %s", e)
+
+    return LostCirculationResponse(
+        probabilities=res.probabilities,
+        predicted_severity=res.predicted_severity,
+        confidence=res.confidence,
+        model_version=res.model_version,
+        dataset_source=res.dataset_source,
+        is_demo=res.is_demo,
+        feature_availability=res.feature_availability,
+        top_factors=top_factors,
+    )
+
+
+@app.post(
+    "/ml/predict_kick",
+    tags=["Machine Learning", "Hazard & Risk"],
+    summary="Predict Well Kick Risk [2-Stage PCA + XGBoost]",
+    description="Authenticated endpoint. Two-stage detection: multivariate PCA projection followed by supervised XGBoost kick classifier with telemetry deviation indicators.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def predict_kick_endpoint(
+    req: KickPredictionRequest,
+    _user: dict = Depends(get_current_user),
+) -> KickPredictionResponse:
+    detector = get_kick_detector()
+    res = detector.predict(req.telemetry)
+
+    top_factors = None
+    if req.explain or res.is_kick_risk:
+        try:
+            import pandas as pd
+            row_dict = {feat: float(req.telemetry.get(feat, 0.0)) for feat in detector.feature_names}
+            X_df = pd.DataFrame([row_dict], columns=detector.feature_names)
+            X_scaled = detector.scaler.transform(X_df)
+            X_pca = detector.pca.transform(X_scaled)
+            X_hybrid = np.hstack([X_scaled, X_pca])
+            feature_labels = detector.feature_names + [f"PCA_Comp_{i+1}" for i in range(detector.pca.n_components_)]
+            explainer = SHAPExplainer(detector.classifier, feature_labels)
+            explanations = explainer.explain(X_hybrid, top_k=6)
+            top_factors = [e.to_dict() for e in explanations]
+        except Exception as e:
+            logger.warning("SHAP explanation error for kick detection: %s", e)
+
+    return KickPredictionResponse(
+        kick_probability=res.kick_probability,
+        is_kick_risk=res.is_kick_risk,
+        indicators=res.indicators,
+        model_version=res.model_version,
+        dataset_source=res.dataset_source,
+        is_demo=res.is_demo,
+        feature_contributions=res.feature_contributions,
+        top_factors=top_factors,
+    )
+
+
+@app.post(
+    "/ml/stuck_pipe_risk",
+    tags=["Machine Learning", "Hazard & Risk"],
+    summary="Evaluate Stuck Pipe Risk Index [Mechanical + Differential + Pack-off]",
+    description="Authenticated endpoint. Computes transparent multi-hazard engineering operational risk index across mechanical sticking, differential sticking, hole cleaning pack-off, and offset well proximity.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def stuck_pipe_risk_endpoint(
+    req: StuckPipeRequest,
+    _user: dict = Depends(get_current_user),
+) -> StuckPipeResponse:
+    engine = get_stuck_pipe_engine()
+    res = engine.evaluate(req.telemetry, req.historical_offset_events)
+    return StuckPipeResponse(
+        overall_risk=res.overall_risk,
+        mechanical_risk=res.mechanical_risk,
+        differential_risk=res.differential_risk,
+        packoff_risk=res.packoff_risk,
+        historical_proximity=res.historical_proximity,
+        risk_level=res.risk_level,
+        indicators=res.indicators,
+        model_version=res.model_version,
+        is_engineering_index=res.is_engineering_index,
+    )
+
+
+@app.post(
+    "/ml/predict_pressure",
+    tags=["Machine Learning", "Hazard & Risk"],
+    summary="Predict Formation Pressure & Drilling Window",
+    description="Authenticated endpoint. Predicts pore pressure, fracture gradient, and calculates operational margins (Kick margin, Trip margin, Fracture margin).",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def predict_pressure_endpoint(
+    req: PressurePredictionRequest,
+    _user: dict = Depends(get_current_user),
+) -> PressurePredictionResponse:
+    engine = get_pressure_engine()
+    res = engine.predict(req.telemetry)
+    return PressurePredictionResponse(
+        depth_m=res.depth_m,
+        pore_pressure_ppg=res.pore_pressure_ppg,
+        fracture_gradient_ppg=res.fracture_gradient_ppg,
+        mud_weight_ppg=res.mud_weight_ppg,
+        ecd_ppg=res.ecd_ppg,
+        kick_margin_ppg=res.kick_margin_ppg,
+        trip_margin_ppg=res.trip_margin_ppg,
+        fracture_margin_ppg=res.fracture_margin_ppg,
+        model_version=res.model_version,
+        is_demo=res.is_demo,
+    )
+
+
+@app.get(
+    "/wells/{well_id}/pressure_profile",
+    tags=["Machine Learning", "Hazard & Risk"],
+    summary="Get Depth-Continuous Well Pressure Profile",
+    description="Authenticated endpoint. Generates a depth-indexed operational pressure profile from surface to TD for drilling window visualization.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def get_well_pressure_profile_endpoint(
+    well_id: str,
+    total_depth_m: Optional[float] = Query(3500.0, description="Total well depth in meters"),
+    step_m: Optional[float] = Query(100.0, description="Depth resolution step in meters"),
+    _user: dict = Depends(get_current_user),
+):
+    engine = get_pressure_engine()
+    profile = engine.generate_profile(well_id, total_depth_m=total_depth_m, step_m=step_m)
+    return profile.to_dict()
+
+
+@app.post(
+    "/risk/evaluate",
+    tags=["Hazard & Risk"],
+    summary="Evaluate Composite Operational Risk",
+    description="Authenticated endpoint. Central risk engine combining stuck pipe index, loss probability, kick probability, anomaly score, and historical offset risk with configurable weights.",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def evaluate_risk_endpoint(
+    req: CentralRiskRequest,
+    _user: dict = Depends(get_current_user),
+):
+    engine = get_central_risk_engine()
+    res = engine.evaluate(
+        stuck_pipe_risk=req.stuck_pipe_risk,
+        loss_probability=req.loss_probability,
+        kick_probability=req.kick_probability,
+        anomaly_score=req.anomaly_score,
+        historical_risk=req.historical_risk,
+        weights=req.weights,
+        top_factors=req.top_factors,
+        model_versions=req.model_versions,
+    )
+    return res.to_dict()
+
+
+@app.post(
+    "/risk/evaluate_depth_corridor",
+    tags=["Hazard & Risk"],
+    summary="Ahead-of-Bit Depth Corridor Risk Assessment [100m Lookahead]",
+    description="Authenticated endpoint. Identifies historical offset hazards in the depth corridor ahead of the drilling bit [current_depth, current_depth + lookahead_m].",
+    responses=COMMON_AUTH_RESPONSES,
+)
+def evaluate_depth_corridor_endpoint(
+    req: DepthCorridorRequest,
+    _user: dict = Depends(get_current_user),
+):
+    engine = get_central_risk_engine()
+    res = engine.evaluate_depth_corridor(
+        active_well_id=req.active_well_id,
+        current_depth_m=req.current_depth_m,
+        lookahead_m=req.lookahead_m or 100.0,
+        formation=req.formation,
+    )
+    return res.to_dict()
+
+
 
 
 # ── Report Generation endpoints ─────────────────────────────────────────────

@@ -1,0 +1,56 @@
+{
+  "document_id": "DOC-DDR-20230905-0031",
+  "well_id": "OIL-ASSAM-0031",
+  "well_name": "Geleki-31",
+  "document_type": "daily_drilling_report",
+  "document_date": "2023-09-05",
+  "field_name": "Geleki",
+  "basin": "Upper_Assam",
+  "operator": "OIL",
+  "report_number": "DDR-019",
+  "document_title": "Daily Drilling Report - Geleki-31 - Day 19",
+  "depth_from_m": 750.0,
+  "depth_to_m": 950.0,
+  "latitude": 26.96,
+  "longitude": 94.75,
+  "total_depth_m": 3400.0,
+  "wellbore_trajectory": "vertical",
+  "rig_type": "land rig",
+  "pore_pressure_ppg": 9.2,
+  "fracture_gradient_ppg": 13.6,
+  "formations": [
+    {
+      "name": "Girujan Clay",
+      "top_depth_m": 200.0,
+      "base_depth_m": 900.0,
+      "lithology": "Clay"
+    }
+  ],
+  "drilling_events": [
+    {
+      "event_id": "EVT-20230905-001",
+      "event_type": "high_torque",
+      "depth_m": 850.0,
+      "start_depth_m": 820.0,
+      "end_depth_m": 880.0,
+      "formation": "Girujan Clay",
+      "severity": "moderate",
+      "mud_weight_ppg": 9.6,
+      "npt_hours": 8.5,
+      "description": "High erratic torque (16-24 kft-lb) and tight hole during tripping. Reactive shale swelling in Girujan Clay causing tight spots and pack-off tendency.",
+      "remedial_action": "Back-reamed interval 820-880 m with high viscosity sweep (30 bbl); treated active mud system with 4% KCl and PHPA polymer encapsulator.",
+      "lessons_learned": "Increase KCl concentration to 6% and maintain PHPA encapsulation before entering Girujan Clay.",
+      "parameters": {
+        "torque": 22.0,
+        "drag_klb": 45.0,
+        "shale_inhibition": "low"
+      },
+      "source_document": "OIL_ASSAM_0031_DDR_20230905.pdf",
+      "source_page": 1,
+      "confidence": 0.9,
+      "is_demo": true
+    }
+  ],
+  "lessons_learned_text": "High torque and tight hole at 850m in Girujan Clay: Treated with 4% KCl and PHPA polymer sweep. Maintain shale inhibition in Upper Assam clays.",
+  "is_demo": true
+}

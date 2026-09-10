@@ -1,0 +1,56 @@
+{
+  "document_id": "DOC-DDR-20231112-0042",
+  "well_id": "OIL-ASSAM-0042",
+  "well_name": "Jorajan-42",
+  "document_type": "incident_report",
+  "document_date": "2023-11-12",
+  "field_name": "Jorajan",
+  "basin": "Upper_Assam",
+  "operator": "OIL",
+  "report_number": "IR-007",
+  "document_title": "Incident Report - Jorajan-42 - Casing Shoe Leak",
+  "depth_from_m": 1900.0,
+  "depth_to_m": 2050.0,
+  "latitude": 27.35,
+  "longitude": 95.42,
+  "total_depth_m": 3700.0,
+  "wellbore_trajectory": "vertical",
+  "rig_type": "land rig",
+  "pore_pressure_ppg": 9.8,
+  "fracture_gradient_ppg": 14.2,
+  "formations": [
+    {
+      "name": "Barail Group",
+      "top_depth_m": 1400.0,
+      "base_depth_m": 2400.0,
+      "lithology": "Shale/Sandstone"
+    }
+  ],
+  "drilling_events": [
+    {
+      "event_id": "EVT-20231112-001",
+      "event_type": "cement_failure",
+      "depth_m": 1950.0,
+      "start_depth_m": 1945.0,
+      "end_depth_m": 1955.0,
+      "formation": "Barail Group",
+      "severity": "moderate",
+      "mud_weight_ppg": 10.0,
+      "npt_hours": 16.0,
+      "description": "Pressure test of 9-5/8 inch intermediate casing shoe failed at 1950 m. Shoe leaked at 1450 psi (expected 2100 psi leak-off equivalent).",
+      "remedial_action": "Ran in hole with cement retainer set at 1910 m; performed squeeze cementation with 50 sacks Class G neat cement; re-tested shoe successfully to 2150 psi.",
+      "lessons_learned": "Ensure adequate centralizer spacing on lower 3 casing joints and circulate bottom-up twice prior to cementing.",
+      "parameters": {
+        "cement_volume": 420.0,
+        "pressure_test": 1450.0,
+        "failure_type": "shoe_leak"
+      },
+      "source_document": "OIL_ASSAM_0042_IR_20231112.pdf",
+      "source_page": 5,
+      "confidence": 0.94,
+      "is_demo": true
+    }
+  ],
+  "lessons_learned_text": "Cement failure at 1950m in Barail Group: Performed 50 sack Class G cement squeeze job. Check centralizer spacing before running intermediate casing.",
+  "is_demo": true
+}

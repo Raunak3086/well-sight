@@ -3,7 +3,16 @@
   "properties": {
     "well_id": {"type": "string"},
     "well_name": {"type": "string"},
+    "document_id": {"type": "string"},
+    "document_type": {"type": "string"},
+    "document_date": {"type": "string"},
     "field_name": {"type": "string"},
+    "basin": {"type": "string"},
+    "operator": {"type": "string"},
+    "report_number": {"type": "string"},
+    "document_title": {"type": "string"},
+    "depth_from_m": {"type": "number"},
+    "depth_to_m": {"type": "number"},
     "latitude": {"type": "number"},
     "longitude": {"type": "number"},
     "spud_date": {"type": "string", "format": "date"},
@@ -43,16 +52,45 @@
       "items": {
         "type": "object",
         "properties": {
+          "event_id": {"type": "string"},
           "depth_m": {"type": "number"},
-          "event_type": {"type": "string", "enum": ["kick", "loss_circulation", "stuck_pipe", "blowout", "NPT", "other"]},
+          "start_depth_m": {"type": "number"},
+          "end_depth_m": {"type": "number"},
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "kick",
+              "loss_circulation",
+              "stuck_pipe",
+              "bit_failure",
+              "high_torque",
+              "wellbore_instability",
+              "cement_failure",
+              "casing_problem",
+              "NPT",
+              "fishing",
+              "blowout",
+              "other"
+            ]
+          },
+          "formation": {"type": "string"},
           "description": {"type": "string"},
           "mud_weight_ppg": {"type": "number"},
           "npt_hours": {"type": "number"},
           "severity": {
             "type": "string",
-            "enum": ["minor", "moderate", "severe"],
+            "enum": ["low", "minor", "medium", "moderate", "severe", "high"],
             "description": "Severity of the drilling event"
-          }
+          },
+          "remedial_action": {"type": "string"},
+          "lessons_learned": {"type": "string"},
+          "parameters": {
+            "type": "object",
+            "description": "Domain-specific operational parameters"
+          },
+          "confidence": {"type": "number"},
+          "source_document": {"type": "string"},
+          "source_page": {"type": "integer"}
         },
         "required": ["depth_m", "event_type"]
       }
