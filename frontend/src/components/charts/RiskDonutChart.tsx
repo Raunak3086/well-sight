@@ -10,10 +10,10 @@ export interface RiskDonutChartProps {
 }
 
 const COLORS: Record<string, string> = {
-  Critical: '#EF4444',
-  High: '#F97316',
-  Medium: '#F59E0B',
-  Low: '#10B981',
+  Critical: '#e45d74',
+  High: '#e9a331',
+  Medium: '#8879f4',
+  Low: '#18bfa8',
 };
 
 export function RiskDonutChart({ data, width, height }: RiskDonutChartProps) {

@@ -456,12 +456,15 @@ export default function IngestPage() {
             <CardBody className="p-0">
               <div className="divide-y divide-border">
                 {history.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-muted">
+                  <div key="empty-history" className="p-8 text-center text-xs text-muted">
                     No uploads in current session. Upload a drilling document to begin.
                   </div>
                 ) : (
-                  history.map((item) => (
-                    <div key={item.doc_id} className="p-4 flex items-center gap-3 hover:bg-surface-secondary/40 transition-colors">
+                  history.map((item, idx) => (
+                    <div
+                      key={item.doc_id ? `${item.doc_id}-${idx}` : `history-item-${idx}`}
+                      className="p-4 flex items-center gap-3 hover:bg-surface-secondary/40 transition-colors"
+                    >
                       <div className="p-2 bg-surface-secondary text-primary rounded-xl shrink-0 border border-border">
                         <File className="w-4 h-4" />
                       </div>

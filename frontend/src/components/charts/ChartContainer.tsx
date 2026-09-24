@@ -23,7 +23,7 @@ export function ChartContainer({
   className,
 }: ChartContainerProps) {
   return (
-    <Card className={cn('flex flex-col h-full overflow-hidden hover:shadow-card-hover transition-all duration-200', className)}>
+    <Card className={cn('chart-surface flex flex-col h-full overflow-hidden hover:shadow-card-hover transition-all duration-200', className)}>
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-default bg-surface-subtle/30">
         <div>
           <h3 className="text-sm font-semibold text-heading tracking-tight">{title}</h3>

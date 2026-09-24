@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { getToken, isTokenExpired, validateSessionWithBackend, removeToken } from '@/lib/auth';
 
 export function AuthGuard({
@@ -12,7 +12,6 @@ export function AuthGuard({
   requiredRole?: string;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [authorized, setAuthorized] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -57,7 +56,7 @@ export function AuthGuard({
     return () => {
       isMounted = false;
     };
-  }, [router, pathname, requiredRole]);
+  }, [router, requiredRole]);
 
   if (authorized === null) {
     return (

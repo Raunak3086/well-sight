@@ -139,7 +139,7 @@ export function Topbar() {
   };
 
   return (
-    <header className="h-[72px] bg-surface/75 backdrop-blur-xl border-b border-default sticky top-0 z-30 flex items-center justify-between px-4 sm:px-7 shrink-0 transition-[background-color,border-color] duration-150">
+    <header className="workspace-topbar h-[64px] bg-surface border-b border-default sticky top-0 z-30 flex items-center justify-between px-4 sm:px-6 shrink-0 transition-[background-color,border-color] duration-150">
       {/* Left: Mobile Toggle & Breadcrumbs */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -152,9 +152,9 @@ export function Topbar() {
         </button>
 
         <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-muted truncate">
-          <span className="hidden sm:inline font-mono text-[11px] text-muted/70">eRTMAC</span>
+          <span className="hidden sm:inline text-[11px] text-muted">eRTMAC</span>
           <span className="hidden sm:inline text-default">/</span>
-          <span className="font-display font-extrabold text-heading truncate tracking-[-0.02em]">{formatPathname(pathname)}</span>
+          <span className="font-display font-semibold text-heading truncate tracking-[-0.025em]">{formatPathname(pathname)}</span>
         </div>
       </div>
 

@@ -32,7 +32,7 @@ export function DrillingWindowChart({
 }: DrillingWindowChartProps) {
   if (loading) {
     return (
-      <Card className={cn('bg-slate-900/60 border-slate-800 animate-pulse', className)}>
+      <Card className={cn('nwis-theme-panel bg-slate-900/60 border-slate-800 animate-pulse', className)}>
         <CardBody className="p-4 flex items-center justify-center min-h-[300px]">
           <span className="text-sm text-slate-400">Loading pressure profile & drilling window...</span>
         </CardBody>
@@ -42,7 +42,7 @@ export function DrillingWindowChart({
 
   if (!profile || profile.points.length === 0) {
     return (
-      <Card className={cn('bg-slate-900/60 border-slate-800', className)}>
+      <Card className={cn('nwis-theme-panel bg-slate-900/60 border-slate-800', className)}>
         <CardBody className="p-4 flex items-center justify-center min-h-[300px]">
           <span className="text-sm text-slate-500">No formation pressure profile loaded</span>
         </CardBody>
@@ -51,7 +51,7 @@ export function DrillingWindowChart({
   }
 
   return (
-    <Card className={cn('bg-slate-900/80 border-slate-800', className)}>
+    <Card className={cn('nwis-theme-panel bg-slate-900/80 border-slate-800', className)}>
       <CardHeader className="flex flex-row items-center justify-between pb-2 border-b border-slate-800/60">
         <div className="flex items-center gap-2">
           <Gauge className="w-5 h-5 text-indigo-400" />

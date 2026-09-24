@@ -45,7 +45,7 @@ export function EarlyWarningCorridorCard({ result, loading, className }: EarlyWa
 
   if (loading) {
     return (
-      <Card className={cn('bg-slate-900/60 border-slate-800 animate-pulse', className)}>
+      <Card className={cn('nwis-theme-panel bg-slate-900/60 border-slate-800 animate-pulse', className)}>
         <CardBody className="p-4 flex items-center justify-center min-h-[240px]">
           <div className="flex flex-col items-center gap-2">
             <Radio className="w-6 h-6 text-cyan-400 animate-spin" />
@@ -58,7 +58,7 @@ export function EarlyWarningCorridorCard({ result, loading, className }: EarlyWa
 
   if (!result) {
     return (
-      <Card className={cn('bg-slate-900/60 border-slate-800', className)}>
+      <Card className={cn('nwis-theme-panel bg-slate-900/60 border-slate-800', className)}>
         <CardBody className="p-4 flex items-center justify-center min-h-[240px]">
           <span className="text-sm text-slate-500">No ahead-of-bit corridor query active</span>
         </CardBody>
@@ -81,7 +81,7 @@ export function EarlyWarningCorridorCard({ result, loading, className }: EarlyWa
   const hasClusters = corridors && corridors.length > 0;
 
   return (
-    <Card className={cn('bg-slate-900/80 border-slate-800', className)}>
+    <Card className={cn('nwis-theme-panel bg-slate-900/80 border-slate-800', className)}>
       <CardHeader className="flex flex-row items-center justify-between pb-2 border-b border-slate-800/60">
         <div className="flex items-center gap-2">
           <Compass className="w-5 h-5 text-cyan-400" />

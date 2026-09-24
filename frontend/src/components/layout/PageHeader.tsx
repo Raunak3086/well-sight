@@ -33,11 +33,11 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        'page-intro flex flex-col md:flex-row md:items-end justify-between gap-6 w-full',
+        'page-intro flex flex-col md:flex-row md:items-end justify-between gap-5 w-full',
         className
       )}
     >
-      <div className="relative z-1 flex flex-col space-y-2 min-w-0">
+        <div className="page-intro__copy relative z-1 flex flex-col space-y-2 min-w-0">
         {activeBreadcrumbs && activeBreadcrumbs.length > 0 && (
           <div className="mb-1 opacity-80">
             <Breadcrumb items={activeBreadcrumbs} showHome />
@@ -61,7 +61,7 @@ export function PageHeader({
       </div>
 
       {activeActions && (
-        <div className="relative z-1 flex items-center gap-2 shrink-0 flex-wrap md:justify-end">
+        <div className="page-intro__actions relative z-1 flex items-center gap-2 shrink-0 flex-wrap md:justify-end">
           {activeActions}
         </div>
       )}

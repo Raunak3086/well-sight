@@ -7,6 +7,11 @@ import { CommandPalette } from '@/components/ui/CommandPalette';
 export const metadata: Metadata = {
   title: 'eRTMAC-NWIS — Nearby Wells Intelligence System',
   description: 'AI-Powered Offset Well Knowledge and Decision Support Platform',
+  icons: {
+    icon: '/favicon.ico',
+    shortcut: '/favicon.ico',
+    apple: '/images/logo/logo-icon.svg',
+  },
 };
 
 export default function RootLayout({

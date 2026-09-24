@@ -50,10 +50,10 @@ export function OffsetBarChart({ data, width, height }: OffsetBarChartProps) {
       <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0, 0, 0, 0.04)' }} />
       <Bar
         dataKey="value"
-        fill="#2563EB"
+        fill="var(--primary)"
         radius={[6, 6, 0, 0]}
         minPointSize={4}
-        activeBar={{ fill: '#1D4ED8' }}
+        activeBar={{ fill: 'var(--primary-hover)' }}
       />
     </BarChart>
   );

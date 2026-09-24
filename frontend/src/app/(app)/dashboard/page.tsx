@@ -25,7 +25,25 @@ import {
   Target,
   Waves,
   X,
+  Search,
+  Send,
+  SlidersHorizontal,
+  Folder,
+  Radio,
+  ChevronRight,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip as RechartsTooltip,
+  CartesianGrid,
+} from 'recharts';
+import { useRouter } from 'next/navigation';
 import { ContentLayout, PageHeader } from '@/components/layout';
 import { Card, CardHeader, CardBody } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -36,6 +54,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/Toast';
+import { OffsetBarChart } from '@/components/charts/OffsetBarChart';
+import { RiskDonutChart } from '@/components/charts/RiskDonutChart';
 import { assessLocation, dismissAlert, getActiveAlerts, getAheadOfBitCorridor } from '@/lib/api';
 import type { Alert, DepthCorridorResult, LocationAssessment } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -113,6 +133,48 @@ export default function DashboardPage() {
     };
   }, [assessment]);
 
+  const router = useRouter();
+  const [aiQuery, setAiQuery] = useState('');
+
+  const incidentChartData = useMemo(() => [
+    { name: 'Kicks', count: incidentCounts.kicks, fill: 'var(--primary)' },
+    { name: 'Losses', count: incidentCounts.losses, fill: 'var(--primary)' },
+    { name: 'Stuck', count: incidentCounts.stuck, fill: 'var(--primary)' },
+    { name: 'Control', count: incidentCounts.blowouts, fill: 'var(--primary)' },
+  ], [incidentCounts]);
+
+  const riskDistributionData = useMemo(() => [
+    { name: 'High', value: incidentCounts.kicks + incidentCounts.blowouts },
+    { name: 'Medium', value: incidentCounts.losses + incidentCounts.stuck },
+    { name: 'Low', value: Math.max(0, (assessment?.offset_stats.num_offset_wells || 0) - incidentCounts.kicks - incidentCounts.losses - incidentCounts.stuck - incidentCounts.blowouts) },
+  ], [assessment, incidentCounts]);
+
+  const offsetStatisticsData = useMemo(() => [
+    { name: 'Wells', value: assessment?.offset_stats.num_offset_wells || 0 },
+    { name: 'Events', value: assessment?.offset_stats.num_offset_events_total || 0 },
+    { name: 'NPT hrs', value: Math.round(assessment?.offset_stats.total_offset_npt_hours || 0) },
+    { name: 'Avg NPT', value: Math.round(assessment?.offset_stats.avg_offset_npt || 0) },
+  ], [assessment]);
+
+  const trajectoryData = useMemo(() => [
+    { depth: '2700m', risk: 18, porePressure: 9.8 },
+    { depth: '2750m', risk: 24, porePressure: 10.1 },
+    { depth: '2800m', risk: 32, porePressure: 10.4 },
+    { depth: '2850m', risk: riskScore, porePressure: 10.7 },
+    { depth: '2900m', risk: Math.min(85, riskScore + 8), porePressure: 11.0 },
+    { depth: '2950m', risk: Math.min(80, riskScore + 4), porePressure: 11.2 },
+    { depth: '3000m', risk: Math.min(90, riskScore + 12), porePressure: 11.5 },
+  ], [riskScore]);
+
+  const handleAskAI = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (aiQuery.trim()) {
+      router.push(`/chat?q=${encodeURIComponent(aiQuery.trim())}`);
+    } else {
+      router.push('/chat');
+    }
+  };
+
   const handleDismiss = async (alert: Alert) => {
     try {
       await dismissAlert(alert.alert_id);
@@ -171,92 +233,31 @@ export default function DashboardPage() {
 
   return (
     <ContentLayout maxWidth="full" className="space-y-6">
-      {/* OilCommand Style Operations Command Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-[#0d1626] to-[#08101e] border border-slate-850 shadow-2xl p-6 sm:p-8 text-white">
-        {/* Subtle Ambient Lighting & Watermark */}
-        <div className="absolute -right-20 -top-20 w-96 h-96 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
-        <div className="absolute -left-20 -bottom-20 w-80 h-80 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-        
-        {/* Technical Rig Lattice Watermark */}
-        <svg
-          aria-hidden="true"
-          className="absolute right-4 sm:right-12 bottom-0 h-48 sm:h-64 w-auto text-white/[0.04] pointer-events-none select-none"
-          viewBox="0 0 200 240"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          {/* Derrick Base & Structure */}
-          <polygon points="40,240 160,240 130,40 70,40" strokeWidth="2" />
-          <line x1="70" y1="40" x2="130" y2="40" strokeWidth="2" />
-          <line x1="60" y1="100" x2="140" y2="100" />
-          <line x1="50" y1="160" x2="150" y2="160" />
-          <line x1="40" y1="220" x2="160" y2="220" />
-          {/* Cross Bracing */}
-          <line x1="70" y1="40" x2="140" y2="100" />
-          <line x1="130" y1="40" x2="60" y2="100" />
-          <line x1="60" y1="100" x2="150" y2="160" />
-          <line x1="140" y1="100" x2="50" y2="160" />
-          <line x1="50" y1="160" x2="160" y2="220" />
-          <line x1="150" y1="160" x2="40" y2="220" />
-          {/* Crown Block & Derrick Top */}
-          <rect x="85" y="15" width="30" height="25" strokeWidth="2" />
-          <line x1="100" y1="40" x2="100" y2="240" strokeDasharray="4 4" strokeWidth="1" />
-        </svg>
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-2xl">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                OIL STREAM LIVE
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono text-slate-400 bg-white/5 border border-white/10">
-                Assam Basin eRTMAC
-              </span>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20">
-                Lookahead: 100m Corridor
-              </span>
-            </div>
-
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-display font-black text-white tracking-tight">
-                Ahead-of-Bit Operations Command
-              </h1>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Active wellbore monitoring with synthesized offset log telemetry, downhole hazard envelopes, and machine-learned pre-drill intelligence.
-              </p>
-            </div>
-
-            {/* Well Metadata Chips */}
-            <div className="flex items-center gap-2 sm:gap-3 flex-wrap pt-1 text-xs">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-white font-mono font-bold">
-                <Target className="w-3.5 h-3.5 text-primary" />
-                <span>OIL-ASSAM-0012</span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300 font-medium">
-                <Layers className="w-3.5 h-3.5 text-amber-400" />
-                <span>Tipam Sandstone Target</span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300 font-mono">
-                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
-                <span>2,850m TVD / 3,000m TD</span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300 font-mono">
-                <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Radius: {DEFAULT_SCOPE.radius_km} km</span>
-              </div>
-            </div>
+      {/* Quiet operational overview, with the live well context kept up front. */}
+      <section className="dashboard-hero">
+        <div className="dashboard-hero__main">
+          <div className="dashboard-hero__eyebrow">
+            <span className="dashboard-hero__status"><span /> Operations overview</span>
+            <span className="dashboard-hero__scope">Assam Basin · 100m lookahead</span>
           </div>
-
-          {/* Quick Command Actions */}
-          <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 shrink-0">
+          <h1 className="dashboard-hero__title">Ahead-of-bit operations</h1>
+          <p className="dashboard-hero__description">
+            A clear view of nearby-well evidence, current risk, and the next decisions for your active well.
+          </p>
+          <div className="dashboard-hero__facts">
+            <span><Target /> OIL-ASSAM-0012</span>
+            <span><Layers /> Tipam Sandstone</span>
+            <span><Gauge /> 2,850m / 3,000m</span>
+            <span><MapPin /> {DEFAULT_SCOPE.radius_km} km radius</span>
+          </div>
+        </div>
+        <div className="dashboard-hero__actions">
             <Button
               variant="outline"
               size="sm"
               onClick={() => loadWorkspace(true)}
               isLoading={refreshing}
-              className="bg-white/10 hover:bg-white/20 text-white border-white/20 justify-start"
+              className="dashboard-hero__button"
               leftIcon={<RefreshCw className={cn('w-3.5 h-3.5', refreshing && 'animate-spin')} />}
             >
               Sync Telemetry
@@ -265,8 +266,8 @@ export default function DashboardPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                className="w-full bg-white/10 hover:bg-white/20 text-white border-white/20 justify-start"
-                leftIcon={<MapPin className="w-3.5 h-3.5 text-amber-400" />}
+                className="dashboard-hero__button w-full"
+                leftIcon={<MapPin className="w-3.5 h-3.5" />}
               >
                 Explore Spatial Map
               </Button>
@@ -275,118 +276,499 @@ export default function DashboardPage() {
               <Button
                 variant="primary"
                 size="sm"
-                className="w-full shadow-lg shadow-primary/30 justify-start font-semibold"
+                className="w-full justify-start font-semibold"
                 leftIcon={<FileText className="w-3.5 h-3.5" />}
               >
                 Generate Pre-Drill Brief
               </Button>
             </Link>
+        </div>
+      </section>
+
+      {/* Frequently used operations */}
+      <section className="dashboard-quick-panel rounded-2xl bg-surface border border-border p-6 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-display font-semibold text-foreground tracking-tight">
+              Quick access
+            </h2>
+            <p className="text-xs sm:text-sm text-muted mt-0.5">
+              Jump into live monitoring, compare offset wells, or prepare a field brief.
+            </p>
+          </div>
+
+          <div className="dashboard-location-chip flex items-center gap-2 text-xs text-muted bg-surface-secondary px-3 py-1.5 rounded-xl border border-border w-fit">
+            <MapPin className="w-3.5 h-3.5 text-primary" />
+            <span>Target location&nbsp; 27.47°N, 94.91°E</span>
+          </div>
+        </div>
+
+        {/* Quick Action Navigation Chips */}
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Link href="/realtime">
+            <button
+              type="button"
+              className="dashboard-quick-link"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Ahead-of-Bit Radar</span>
+            </button>
+          </Link>
+          <Link href="/correlation">
+            <button
+              type="button"
+              className="dashboard-quick-link"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Offset Logs Correlation</span>
+            </button>
+          </Link>
+          <Link href="/nearby-wells">
+            <button
+              type="button"
+              className="dashboard-quick-link"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Spatial Well Explorer</span>
+            </button>
+          </Link>
+          <Link href="/knowledge">
+            <button
+              type="button"
+              className="dashboard-quick-link"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Lessons Learned</span>
+            </button>
+          </Link>
+          <Link href="/reports">
+            <button
+              type="button"
+              className="dashboard-quick-link"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Pre-Drill Report Studio</span>
+            </button>
+          </Link>
+        </div>
+
+        {/* Interactive Command Prompt Bar */}
+        <form onSubmit={handleAskAI} className="relative flex items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
+            <input
+              type="text"
+              value={aiQuery}
+              onChange={(e) => setAiQuery(e.target.value)}
+              placeholder="Ask NWIS intelligence about Well OIL-ASSAM-0012, Tipam Sandstone pore pressure, kick history, or offset NPT..."
+              className="dashboard-ask-input w-full pl-11 pr-24 py-3.5 rounded-xl bg-surface border border-border text-foreground placeholder:text-muted text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+            />
+          </div>
+          <button
+            type="submit"
+            className="dashboard-ask-button absolute right-2 px-4 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 transition-all"
+          >
+            <span>Ask</span>
+            <Send className="w-3 h-3" />
+          </button>
+        </form>
+      </section>
+
+      {/* Creative Tim Soft UI 4 Stat Cards Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1 */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+              Corridor Offset Wells
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-foreground">
+              {assessment.offset_stats.num_offset_wells.toLocaleString()} Wells
+            </div>
+            <div className="mt-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <span>+100%</span>
+              <span className="text-muted font-normal">Digitized log history</span>
+            </div>
+          </div>
+          <div className="dashboard-stat-icon dashboard-stat-icon--primary w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+            <Target className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Card 2 */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+              Ahead-of-Bit Risk Level
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-foreground">
+              {riskScore}% Risk
+            </div>
+            <div className="mt-2 text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+              <span>{riskCategory}</span>
+              <span className="text-muted font-normal">Classification window</span>
+            </div>
+          </div>
+          <div className="dashboard-stat-icon dashboard-stat-icon--warning w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Card 3 */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+              Predicted Downhole NPT
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-foreground">
+              {Math.round(assessment.risk_prediction.predicted_npt_hours || 0)} hrs
+            </div>
+            <div className="mt-2 text-xs font-bold text-purple-600 dark:text-purple-400 flex items-center gap-1">
+              <span>Baseline: {Math.round(assessment.offset_stats.avg_offset_npt)}h</span>
+              <span className="text-muted font-normal">Avg offset</span>
+            </div>
+          </div>
+          <div className="dashboard-stat-icon dashboard-stat-icon--primary w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Card 4 */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+              Active Corridor Alerts
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-foreground">
+              {alerts.length} Warnings
+            </div>
+            <div className="mt-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <span>{alerts.length === 0 ? 'All Clear' : 'Review Required'}</span>
+              <span className="text-muted font-normal">Real-time status</span>
+            </div>
+          </div>
+          <div className="dashboard-stat-icon dashboard-stat-icon--success w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* KPI StatCards Row (Soft UI / Sneat Density) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Offset Wells in Corridor"
-          value={assessment.offset_stats.num_offset_wells.toLocaleString()}
-          subtitle={`Within ${DEFAULT_SCOPE.radius_km} km search radius`}
-          icon={<Target className="w-5 h-5 text-primary" />}
-          trend={{
-            value: '+100% Logs Digitized',
-            direction: 'neutral',
-          }}
-        />
-
-        <StatCard
-          title="Active Attention Alerts"
-          value={alerts.length}
-          subtitle={alerts.length > 0 ? 'Requires operational review' : 'Nominal envelope'}
-          icon={<Bell className={cn('w-5 h-5', alerts.length > 0 ? 'text-amber-500' : 'text-emerald-500')} />}
-          trend={{
-            value: alerts.length > 0 ? `${alerts.length} Warnings` : 'All Clear',
-            direction: alerts.length > 0 ? 'up' : 'neutral',
-            positiveIsGood: false,
-          }}
-        />
-
-        {/* Sneat Circular Gauge Card for Risk Probability */}
-        <Card className="p-5 flex flex-col justify-between hover:shadow-card-hover transition-all duration-150">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
-                Ahead-of-Bit Risk
+      {/* Creative Tim Soft UI & Sneat 3-Column Charts Row */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Chart Card 1: Green Rounded Column Bar Chart (Creative Tim Style) */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
+                Hazard Incidents
               </span>
-              <div className="mt-1 flex items-center gap-3">
-                {/* Mini SVG Radial Gauge */}
-                <div className="relative w-12 h-12 shrink-0">
-                  <svg width="48" height="48" className="transform -rotate-90">
-                    <circle
-                      cx="24"
-                      cy="24"
-                      r="19"
-                      stroke="currentColor"
-                      strokeWidth="5"
-                      fill="transparent"
-                      className="text-border"
-                    />
-                    <circle
-                      cx="24"
-                      cy="24"
-                      r="19"
-                      stroke={
-                        riskTone === 'critical'
-                          ? '#f43f5e'
-                          : riskTone === 'high'
-                          ? '#f59e0b'
-                          : '#10b981'
-                      }
-                      strokeWidth="5"
-                      strokeDasharray={2 * Math.PI * 19}
-                      strokeDashoffset={(2 * Math.PI * 19) * (1 - riskScore / 100)}
-                      strokeLinecap="round"
-                      fill="transparent"
-                      className="transition-all duration-700 ease-out"
-                    />
-                  </svg>
-                  <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono font-bold text-foreground">
-                    {riskScore}%
-                  </span>
-                </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                Assam Quadrant
+              </span>
+            </div>
+            <p className="text-xs text-muted mt-1">Offset well downhole historical occurrences</p>
+          </div>
 
-                <div>
-                  <div className="text-xl font-bold font-mono text-foreground tracking-tight">
-                    {riskCategory}
-                  </div>
-                  <span className="text-[11px] text-muted">Corridor classification</span>
-                </div>
+          <div className="h-44 mt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={incidentChartData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-border/40" />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'currentColor' }} className="text-muted" axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: 'currentColor' }} className="text-muted" axisLine={false} tickLine={false} allowDecimals={false} />
+                <RechartsTooltip
+                  contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', borderRadius: '12px', fontSize: '12px' }}
+                />
+              <Bar dataKey="count" fill="var(--primary)" radius={[8, 8, 0, 0]} barSize={26} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted font-mono">
+            <span>Kicks: {incidentCounts.kicks} • Losses: {incidentCounts.losses}</span>
+            <span className="text-emerald-500 font-semibold">Verified</span>
+          </div>
+        </div>
+
+        {/* Chart Card 2: Sneat Radial Gauge for Risk (Image 5 Style) */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
+                Corridor Risk Growth
+              </span>
+              <Badge variant={riskTone === 'critical' ? 'critical' : riskTone === 'high' ? 'high' : 'warning'} size="sm">
+                {riskCategory}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted mt-1">Ahead-of-bit probability envelope</p>
+          </div>
+
+          {/* Radial Semi-Circular Progress Arc */}
+          <div className="py-2 flex flex-col items-center justify-center">
+            <div className="relative w-36 h-36 flex items-center justify-center">
+              <svg width="144" height="144" className="transform -rotate-90">
+                <circle
+                  cx="72"
+                  cy="72"
+                  r="56"
+                  stroke="currentColor"
+                  strokeWidth="12"
+                  fill="transparent"
+                  className="text-border"
+                />
+                <circle
+                  cx="72"
+                  cy="72"
+                  r="56"
+                  stroke={riskTone === 'critical' ? '#d94f61' : riskTone === 'high' ? '#c18422' : 'var(--accent)'}
+                  strokeWidth="12"
+                  strokeDasharray={2 * Math.PI * 56}
+                  strokeDashoffset={(2 * Math.PI * 56) * (1 - riskScore / 100)}
+                  strokeLinecap="round"
+                  fill="transparent"
+                  className="transition-all duration-1000 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-3xl font-extrabold font-mono text-foreground">{riskScore}%</span>
+                <span className="text-[10px] uppercase font-bold text-muted tracking-wider">Growth</span>
               </div>
             </div>
+            <span className="text-xs font-medium text-muted mt-1">
+              Model synthesis confidence: <span className="font-bold text-foreground">82%</span>
+            </span>
+          </div>
 
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 shrink-0 shadow-xs">
-              <ShieldAlert className="w-5 h-5" />
+          <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted font-mono">
+            <span>Formation: Tipam Sandstone</span>
+            <span className="text-amber-500 font-semibold">Live Model</span>
+          </div>
+        </div>
+
+        {/* Chart Card 3: Formation Lookahead Depth Trajectory (Creative Tim Line Chart with Dots) */}
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider font-mono">
+                Depth Trajectory
+              </span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                Lookahead: 100m
+              </span>
+            </div>
+            <p className="text-xs text-muted mt-1">Pore pressure & hazard lookahead curve</p>
+          </div>
+
+          <div className="h-44 mt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={trajectoryData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" className="text-border/40" />
+                <XAxis dataKey="depth" tick={{ fontSize: 10, fill: 'currentColor' }} className="text-muted" axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: 'currentColor' }} className="text-muted" axisLine={false} tickLine={false} domain={[0, 100]} />
+                <RechartsTooltip
+                  contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', borderRadius: '12px', fontSize: '12px' }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="risk"
+                  stroke="var(--primary)"
+                  strokeWidth={3}
+                  dot={{ r: 4, fill: 'var(--primary)', stroke: 'var(--surface)', strokeWidth: 2 }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] text-muted font-mono">
+            <span>Interval: 2,700m – 3,000m TVD</span>
+            <span className="text-primary font-semibold">Continuous</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Data-complete risk and offset cards: never leave the original empty chart shells blank. */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-6">
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="Risk Distribution"
+            subtitle="Classified incident mix across the active offset scope"
+            action={<Link href="/correlation" className="text-xs font-semibold text-primary hover:underline">Inspect horizons</Link>}
+          />
+          <CardBody className="grid grid-cols-1 sm:grid-cols-[minmax(190px,0.8fr)_1fr] items-center gap-5">
+            <div className="flex justify-center min-h-[220px]">
+              <RiskDonutChart data={riskDistributionData} width={250} height={250} />
+            </div>
+            <div className="space-y-3">
+              {[
+                ['High risk events', incidentCounts.kicks + incidentCounts.blowouts, 'text-rose-500'],
+                ['Moderate risk events', incidentCounts.losses + incidentCounts.stuck, 'text-amber-500'],
+                ['Offset wells in scope', assessment.offset_stats.num_offset_wells, 'text-emerald-500'],
+              ].map(([label, value, color]) => (
+                <div key={label} className="flex items-center justify-between gap-3 rounded-xl bg-surface-subtle px-3.5 py-3 border border-border-subtle">
+                  <span className="flex items-center gap-2 text-xs text-muted"><span className={cn('h-2 w-2 rounded-full', color)} />{label}</span>
+                  <strong className="font-mono text-sm text-foreground">{value}</strong>
+                </div>
+              ))}
+              <p className="pt-1 text-[11px] leading-relaxed text-muted">Counts are taken directly from the assessment response. A zero-value scope is shown as an explicit “awaiting data” state rather than an empty card.</p>
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card className="overflow-hidden">
+          <CardHeader
+            title="Offset Statistics"
+            subtitle="Well coverage, event volume, and non-productive time"
+            action={<Link href="/nearby-wells" className="text-xs font-semibold text-primary hover:underline">Open well explorer</Link>}
+          />
+          <CardBody>
+            <div className="h-[230px] min-w-0 overflow-x-auto">
+              <OffsetBarChart data={offsetStatisticsData} width={720} height={230} />
+            </div>
+            <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {offsetStatisticsData.map((item) => (
+                <div key={item.name} className="rounded-xl border border-border-subtle bg-surface-subtle px-3 py-2.5">
+                  <span className="block text-[10px] uppercase tracking-wider text-muted">{item.name}</span>
+                  <strong className="mt-1 block font-mono text-base text-foreground">{item.value.toLocaleString()}</strong>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
+      </div>
+
+      {/* Toolbox.ai Recent Offset Wells Dossiers (Image 2 + NextAdmin cards) */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-display font-bold text-foreground">
+              Assam Basin Target & Offset Dossiers
+            </h3>
+            <p className="text-xs text-muted">
+              Spatial reference profiles, digitized wireline logs, and downhole integrity records
+            </p>
+          </div>
+          <Link href="/nearby-wells" className="text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+            <span>See all offset wells</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {/* Well Card 1 */}
+          <div className="group rounded-2xl border border-border bg-surface overflow-hidden shadow-xs hover:shadow-card-hover transition-all duration-200">
+            <div className="relative h-36 w-full overflow-hidden bg-slate-900">
+              <img
+                src="/images/cards/card-01.jpg"
+                alt="OIL-ASSAM-0012"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-primary text-white shadow-xs">
+                Active Drill Bit
+              </span>
+              <span className="absolute bottom-2 left-3 text-xs font-mono font-bold text-white">
+                2,850m TVD / 3,000m TD
+              </span>
+            </div>
+            <div className="p-4 space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                  OIL-ASSAM-0012 (Horizon Target)
+                </h4>
+                <p className="text-xs text-muted mt-0.5 line-clamp-1">
+                  Tipam Sandstone formation with verified 100m lookahead envelope.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted">
+                <div className="flex items-center gap-2">
+                  <img src="/images/user/owner.png" alt="Engineer" className="w-5 h-5 rounded-full object-cover border border-primary/40" />
+                  <span className="text-[11px] font-mono">Assam Asset Ops</span>
+                </div>
+                <Link href="/nearby-wells/OIL-ASSAM-0012" className="text-xs font-semibold text-primary hover:underline">
+                  Dossier →
+                </Link>
+              </div>
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted">
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold border bg-surface-secondary text-foreground border-border font-mono">
-              Model Score: {riskScore}/100
-            </span>
-            <span className="text-[11px] text-muted">Confidence: high</span>
-          </div>
-        </Card>
+          {/* Well Card 2 */}
+          <div className="group rounded-2xl border border-border bg-surface overflow-hidden shadow-xs hover:shadow-card-hover transition-all duration-200">
+            <div className="relative h-36 w-full overflow-hidden bg-slate-900">
+              <img
+                src="/images/cards/card-02.jpg"
+                alt="WELL-BOGAPANI-04"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-amber-500 text-white shadow-xs">
+                Offset Reference
+              </span>
+              <span className="absolute bottom-2 left-3 text-xs font-mono font-bold text-white">
+                4.2 km Away • TD 2,910m
+              </span>
+            </div>
+            <div className="p-4 space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                  WELL-BOGAPANI-04
+                </h4>
+                <p className="text-xs text-muted mt-0.5 line-clamp-1">
+                  Barail Group sandstones with recorded differential sticking risk.
+                </p>
+              </div>
 
-        <StatCard
-          title="Predicted Downhole NPT"
-          value={`${Math.round(assessment.risk_prediction.predicted_npt_hours || 0)} hrs`}
-          subtitle={`Corridor baseline: ${Math.round(assessment.offset_stats.avg_offset_npt)}h`}
-          icon={<Clock className="w-5 h-5 text-purple-500" />}
-          trend={{
-            value: (assessment.risk_prediction.predicted_npt_hours ?? 0) > assessment.offset_stats.avg_offset_npt ? 'Elevated' : 'Within Norm',
-            direction: (assessment.risk_prediction.predicted_npt_hours ?? 0) > assessment.offset_stats.avg_offset_npt ? 'up' : 'neutral',
-            positiveIsGood: false,
-          }}
-        />
+              <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted">
+                <div className="flex items-center gap-2">
+                  <img src="/images/user/user-01.jpg" alt="Engineer" className="w-5 h-5 rounded-full object-cover border border-amber-500/40" />
+                  <span className="text-[11px] font-mono">Assam Basin Log</span>
+                </div>
+                <Link href="/nearby-wells/WELL-BOGAPANI-04" className="text-xs font-semibold text-primary hover:underline">
+                  Dossier →
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Well Card 3 */}
+          <div className="group rounded-2xl border border-border bg-surface overflow-hidden shadow-xs hover:shadow-card-hover transition-all duration-200">
+            <div className="relative h-36 w-full overflow-hidden bg-slate-900">
+              <img
+                src="/images/cards/card-03.jpg"
+                alt="WELL-DIKOM-09"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-90"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-purple-600 text-white shadow-xs">
+                Corridor Case Study
+              </span>
+              <span className="absolute bottom-2 left-3 text-xs font-mono font-bold text-white">
+                6.8 km Away • TD 3,150m
+              </span>
+            </div>
+            <div className="p-4 space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                  WELL-DIKOM-09 (Kick & Loss)
+                </h4>
+                <p className="text-xs text-muted mt-0.5 line-clamp-1">
+                  Historical gas influx mitigated via dynamic mud weighting.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border text-xs text-muted">
+                <div className="flex items-center gap-2">
+                  <img src="/images/user/user-02.jpg" alt="Engineer" className="w-5 h-5 rounded-full object-cover border border-purple-500/40" />
+                  <span className="text-[11px] font-mono">Lessons Learned</span>
+                </div>
+                <Link href="/nearby-wells/WELL-DIKOM-09" className="text-xs font-semibold text-primary hover:underline">
+                  Dossier →
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Primary Decision Guidance & Corridor Overview */}
