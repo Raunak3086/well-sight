@@ -13,8 +13,8 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'card bg-white rounded-xl shadow-sm border border-default',
-          interactive && 'hover:shadow-md hover:border-blue-200 transition-all cursor-pointer',
+          'card',
+          interactive && 'card-interactive',
           className
         )}
         {...props}
@@ -35,16 +35,21 @@ export const CardHeader = React.forwardRef<HTMLDivElement, CardHeaderProps>(
     return (
       <div
         ref={ref}
-        className={cn('card-header flex items-center justify-between p-5 border-b border-default', className)}
+        className={cn(
+          'card-header',
+          className
+        )}
         {...props}
       >
         {title ? (
           <div>
-            <h3 className="text-card-title font-semibold text-heading">{title}</h3>
-            {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+            <h3 className="font-display text-[15px] font-extrabold text-heading tracking-[-0.02em]">{title}</h3>
+            {subtitle && <p className="mt-1 text-xs text-muted leading-relaxed">{subtitle}</p>}
           </div>
-        ) : children}
-        {action && <div>{action}</div>}
+        ) : (
+          children
+        )}
+        {action && <div className="shrink-0">{action}</div>}
       </div>
     );
   }
@@ -58,10 +63,28 @@ export const CardBody = React.forwardRef<HTMLDivElement, CardBodyProps>(
     return (
       <div
         ref={ref}
-        className={cn('card-body p-5', className)}
+        className={cn('card-body text-sm text-heading', className)}
         {...props}
       />
     );
   }
 );
 CardBody.displayName = 'CardBody';
+
+export interface CardFooterProps extends React.HTMLAttributes<HTMLDivElement> {}
+
+export const CardFooter = React.forwardRef<HTMLDivElement, CardFooterProps>(
+  ({ className, ...props }, ref) => {
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          'card-footer flex items-center justify-between px-5 py-3 border-t border-default bg-surface-subtle/40 rounded-b-card text-xs text-muted',
+          className
+        )}
+        {...props}
+      />
+    );
+  }
+);
+CardFooter.displayName = 'CardFooter';

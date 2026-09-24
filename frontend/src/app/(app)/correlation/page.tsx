@@ -5,10 +5,12 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardBody } from '@/components/ui/Card';
+import { Card, CardHeader, CardBody } from '@/components/ui/Card';
+import { StatCard } from '@/components/ui/StatCard';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
+import { Alert } from '@/components/ui/Alert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import {
   getWellCorrelation,
@@ -26,13 +28,15 @@ import {
   Loader2,
   Layers,
   Activity,
-  AlertTriangle,
   Table2,
   ExternalLink,
   ChevronDown,
   ChevronRight,
   ShieldAlert,
-  Info
+  Info,
+  Clock,
+  Compass,
+  ArrowRight
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -46,15 +50,15 @@ import {
 } from 'recharts';
 
 const WELL_COLORS = [
-  '#2563eb', '#16a34a', '#d97706', '#dc2626',
-  '#9333ea', '#0891b2', '#ea580c', '#4f46e5'
+  '#0284c7', '#10b981', '#f59e0b', '#ef4444',
+  '#8b5cf6', '#06b6d4', '#f97316', '#6366f1'
 ];
 
 const METRIC_CONFIG = {
   rop_m_hr: { label: 'ROP (Rate of Penetration)', unit: 'm/hr', domain: [0, 'auto'] },
   wob_kn: { label: 'WOB (Weight on Bit)', unit: 'kN', domain: [0, 'auto'] },
   rpm: { label: 'Drill String RPM', unit: 'RPM', domain: [0, 'auto'] },
-  torque_kn_m: { label: 'Surface Torque', unit: 'kN?m', domain: [0, 'auto'] },
+  torque_kn_m: { label: 'Surface Torque', unit: 'kN·m', domain: [0, 'auto'] },
   mud_weight_ppg: { label: 'Mud Weight', unit: 'ppg', domain: [8, 16] },
   standpipe_pressure_bar: { label: 'Standpipe Pressure', unit: 'bar', domain: [0, 'auto'] },
   flow_rate_lpm: { label: 'Circulation Flow Rate', unit: 'L/min', domain: [0, 'auto'] }
@@ -117,18 +121,36 @@ function CorrelationContent() {
     return Object.values(depthMap).sort((a, b) => a.depth_m - b.depth_m);
   }, [drillingParams, selectedMetric]);
 
+  // Aggregate stats
+  const totalOffsetNPT = React.useMemo(() => {
+    if (!correlationData) return 0;
+    return correlationData.wells.reduce((acc, w) => {
+      return acc + (w.events?.reduce((sum, ev) => sum + (ev.npt_hours || 0), 0) || 0);
+    }, 0);
+  }, [correlationData]);
+
+  const totalIncidents = React.useMemo(() => {
+    if (!correlationData) return 0;
+    return correlationData.wells.reduce((acc, w) => acc + (w.events?.length || 0), 0);
+  }, [correlationData]);
+
   return (
     <ContentLayout>
       <PageHeader
         title="Enhanced Well Correlation"
         description="Multi-well stratigraphic cross-section, depth-matched drilling mechanics, and formation risk matrix"
+        breadcrumbs={[
+          { label: 'Overview', href: '/dashboard' },
+          { label: 'Well Correlation' }
+        ]}
       />
 
       <div className="flex flex-col gap-6">
+        {/* Search & Location Bar */}
         <Card>
           <CardBody className="p-5 flex flex-wrap items-end gap-4">
             <div className="flex-1 min-w-[150px]">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
                 Target Latitude
               </label>
               <Input
@@ -140,7 +162,7 @@ function CorrelationContent() {
               />
             </div>
             <div className="flex-1 min-w-[150px]">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
                 Target Longitude
               </label>
               <Input
@@ -152,7 +174,7 @@ function CorrelationContent() {
               />
             </div>
             <div className="flex-1 min-w-[150px]">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
                 Search Radius (km)
               </label>
               <Input
@@ -165,38 +187,72 @@ function CorrelationContent() {
                 placeholder="15"
               />
             </div>
-            <Button onClick={handleLoad} disabled={loading} className="w-full sm:w-auto h-10 px-6 font-medium">
-              {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+            <Button
+              onClick={handleLoad}
+              disabled={loading}
+              className="w-full sm:w-auto h-10 px-6 font-medium shadow-sm"
+            >
+              {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Compass className="w-4 h-4 mr-2" />}
               {loading ? 'Correlating...' : 'Correlate Wells'}
             </Button>
           </CardBody>
         </Card>
 
         {error && (
-          <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+          <Alert variant="danger" title="Correlation Query Error" onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
+        {/* Aggregate KPI StatCards if data loaded */}
+        {correlationData && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <StatCard
+              title="Correlated Wells"
+              value={correlationData.wells.length}
+              subtitle={`Within ${radius} km radius`}
+              icon={<Layers className="w-5 h-5" />}
+            />
+            <StatCard
+              title="Max Penetration"
+              value={`${correlationData.max_depth_m || 0}m`}
+              subtitle="True vertical depth"
+              icon={<Activity className="w-5 h-5" />}
+            />
+            <StatCard
+              title="Offset Incidents"
+              value={totalIncidents}
+              subtitle={`${totalOffsetNPT.toFixed(1)} hrs total NPT`}
+              trend={{ direction: totalIncidents > 0 ? 'down' : 'up', label: totalIncidents > 0 ? 'Hazard Alert' : 'Nominal' }}
+              icon={<ShieldAlert className="w-5 h-5" />}
+            />
+            <StatCard
+              title="Risk Horizons"
+              value={formationRisks?.formations.length || 0}
+              subtitle="Mapped geological units"
+              icon={<Clock className="w-5 h-5" />}
+            />
           </div>
         )}
 
         {correlationData && (
           <Tabs defaultValue="stratigraphy">
-            <div className="flex flex-wrap items-center justify-between border-b border-default mb-6">
+            <div className="flex flex-wrap items-center justify-between border-b border-border mb-6 gap-4">
               <TabsList className="border-b-0 mb-0">
                 <TabsTrigger value="stratigraphy" className="flex items-center gap-2 py-3">
                   <Layers className="w-4 h-4" />
                   <span>Stratigraphy & Casings</span>
-                  <Badge variant="info" className="ml-1">{correlationData.wells.length}</Badge>
+                  <Badge variant="info" className="ml-1 text-[10px]">{correlationData.wells.length}</Badge>
                 </TabsTrigger>
                 <TabsTrigger value="drilling" className="flex items-center gap-2 py-3">
                   <Activity className="w-4 h-4" />
-                  <span>Drilling Parameters</span>
+                  <span>Drilling Mechanics</span>
                 </TabsTrigger>
                 <TabsTrigger value="risks" className="flex items-center gap-2 py-3">
                   <ShieldAlert className="w-4 h-4" />
                   <span>Formation Risk Matrix</span>
                   {formationRisks && (
-                    <Badge variant="warning" className="ml-1">
+                    <Badge variant="warning" className="ml-1 text-[10px]">
                       {formationRisks.formations.length}
                     </Badge>
                   )}
@@ -207,8 +263,8 @@ function CorrelationContent() {
                 </TabsTrigger>
               </TabsList>
 
-              <div className="text-xs text-muted py-2">
-                Showing <span className="font-semibold text-heading">{correlationData.wells.length} wells</span> within {radius} km
+              <div className="text-xs text-muted py-2 font-mono">
+                Correlating <span className="font-semibold text-foreground">{correlationData.wells.length} wells</span> within {radius}km
               </div>
             </div>
 
@@ -217,6 +273,10 @@ function CorrelationContent() {
               <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
                 <div className="lg:col-span-3">
                   <Card>
+                    <CardHeader
+                      title="Cross-Section Stratigraphic Correlation"
+                      subtitle="True vertical depth alignment with formation lithology and casing setting depths"
+                    />
                     <CardBody className="p-5 overflow-x-auto">
                       <div className="min-w-[650px] flex">
                         {(() => {
@@ -230,15 +290,16 @@ function CorrelationContent() {
 
                           return (
                             <>
-                              <div className="w-16 flex flex-col relative shrink-0 border-r border-default-border mr-4">
-                                <div className="h-12 flex items-center justify-center font-semibold text-heading text-xs uppercase tracking-wider border-b border-default-border mb-4">
+                              {/* Depth Ruler */}
+                              <div className="w-16 flex flex-col relative shrink-0 border-r border-border mr-4">
+                                <div className="h-12 flex items-center justify-center font-bold text-foreground text-xs uppercase tracking-wider border-b border-border mb-4 font-mono">
                                   TVD (m)
                                 </div>
                                 <div className="h-[650px] relative">
                                   {ticks.map((d) => (
                                     <div
                                       key={d}
-                                      className="absolute w-full text-right pr-2 text-xs text-muted font-mono font-medium"
+                                      className="absolute w-full text-right pr-2 text-[11px] text-muted font-mono font-medium"
                                       style={{ top: `${(d / scaleMax) * 100}%` }}
                                     >
                                       {d}m
@@ -247,27 +308,30 @@ function CorrelationContent() {
                                 </div>
                               </div>
 
+                              {/* Wells Column Container */}
                               <div className="flex-1 flex gap-4 h-[714px]">
                                 {correlationData.wells.map((well) => (
                                   <div
                                     key={well.well_id}
                                     className="flex-1 flex flex-col relative min-w-[140px] group/well"
                                   >
-                                    <div className="h-12 flex flex-col items-center justify-center border-b border-default-border mb-4 px-2 text-center">
+                                    {/* Well Column Header */}
+                                    <div className="h-12 flex flex-col items-center justify-center border-b border-border mb-4 px-2 text-center bg-surface/50 rounded-t">
                                       <Link
                                         href={`/nearby-wells/${encodeURIComponent(well.well_id)}`}
-                                        className="font-semibold text-heading text-xs hover:text-primary transition-colors truncate max-w-full inline-flex items-center gap-1"
+                                        className="font-semibold text-foreground text-xs hover:text-primary transition-colors truncate max-w-full inline-flex items-center gap-1"
                                         title={well.name}
                                       >
                                         <span className="truncate">{well.name}</span>
-                                        <ExternalLink className="w-3 h-3 shrink-0 opacity-50 group-hover/well:opacity-100" />
+                                        <ExternalLink className="w-3 h-3 shrink-0 opacity-50 group-hover/well:opacity-100 text-primary" />
                                       </Link>
                                       <span className="text-[10px] text-muted font-mono">
                                         {well.well_id}
                                       </span>
                                     </div>
 
-                                    <div className="flex-1 relative bg-slate-50/70 border border-default-border rounded shadow-inner">
+                                    {/* Well Interval Tube */}
+                                    <div className="flex-1 relative bg-surface-secondary/40 border border-border rounded shadow-inner overflow-hidden">
                                       {well.formations.map((f, i) => {
                                         const topPct = (f.top_depth_m / scaleMax) * 100;
                                         const hPct =
@@ -275,7 +339,7 @@ function CorrelationContent() {
                                         return (
                                           <div
                                             key={i}
-                                            className="group absolute w-full border-b border-black/10 flex items-center justify-center cursor-pointer hover:brightness-95 hover:z-40 transition-all"
+                                            className="group absolute w-full border-b border-black/15 dark:border-white/10 flex items-center justify-center cursor-pointer hover:brightness-105 hover:z-40 transition-all"
                                             style={{
                                               top: `${topPct}%`,
                                               height: `${hPct}%`,
@@ -283,83 +347,87 @@ function CorrelationContent() {
                                             }}
                                           >
                                             {hPct > 2 && (
-                                              <span className="text-[10px] font-semibold text-black/70 rotate-90 truncate max-w-full px-1 drop-shadow-sm select-none">
+                                              <span className="text-[10px] font-semibold text-black/75 dark:text-black/80 rotate-90 truncate max-w-full px-1 drop-shadow-sm select-none">
                                                 {f.name}
                                               </span>
                                             )}
 
-                                            <div className="hidden group-hover:block absolute z-50 left-[105%] top-0 bg-white shadow-xl border border-slate-200 rounded-md p-3 text-xs w-52 text-left text-slate-700 pointer-events-none">
-                                              <div className="font-bold text-slate-900 text-sm mb-1">
+                                            {/* Hover Tooltip Card */}
+                                            <div className="hidden group-hover:block absolute z-50 left-[105%] top-0 bg-surface text-foreground shadow-2xl border border-border rounded-xl p-3.5 text-xs w-56 text-left pointer-events-none backdrop-blur-md">
+                                              <div className="font-bold text-foreground text-sm mb-1.5 pb-1 border-b border-border">
                                                 {f.name || 'Unnamed Formation'}
                                               </div>
-                                              <div className="grid grid-cols-2 gap-1 mb-1">
-                                                <span className="text-slate-500">Lithology:</span>
-                                                <span className="font-medium capitalize text-slate-900">
+                                              <div className="grid grid-cols-2 gap-y-1.5 gap-x-2 mb-2 text-[11px]">
+                                                <span className="text-muted">Lithology:</span>
+                                                <span className="font-semibold capitalize text-foreground">
                                                   {f.lithology}
                                                 </span>
-                                                <span className="text-slate-500">Top TVD:</span>
-                                                <span className="font-medium text-slate-900 font-mono">
+                                                <span className="text-muted">Top TVD:</span>
+                                                <span className="font-semibold text-foreground font-mono">
                                                   {f.top_depth_m}m
                                                 </span>
-                                                <span className="text-slate-500">Base TVD:</span>
-                                                <span className="font-medium text-slate-900 font-mono">
+                                                <span className="text-muted">Base TVD:</span>
+                                                <span className="font-semibold text-foreground font-mono">
                                                   {f.base_depth_m}m
                                                 </span>
                                               </div>
-                                              <div className="mt-1 pt-1 border-t border-slate-100 font-semibold text-primary">
-                                                Thickness: {f.base_depth_m - f.top_depth_m}m
+                                              <div className="mt-1 pt-1.5 border-t border-border font-semibold text-primary text-[11px] flex justify-between">
+                                                <span>Net Interval:</span>
+                                                <span className="font-mono">{f.base_depth_m - f.top_depth_m}m</span>
                                               </div>
                                             </div>
                                           </div>
                                         );
                                       })}
 
+                                      {/* Casing Shoes */}
                                       {well.casings?.map((c, i) => {
                                         const topPct = (c.depth_m / scaleMax) * 100;
                                         return (
                                           <div
                                             key={`c-${i}`}
-                                            className="group absolute w-full border-t-2 border-slate-800 z-30 cursor-ns-resize"
+                                            className="group absolute w-full border-t-2 border-slate-900 dark:border-white z-30 cursor-ns-resize"
                                             style={{ top: `${topPct}%` }}
                                           >
-                                            <div className="hidden group-hover:block absolute z-50 left-[105%] -top-4 bg-slate-900 text-white shadow-lg rounded px-2 py-1 text-xs whitespace-nowrap pointer-events-none">
+                                            <div className="hidden group-hover:block absolute z-50 left-[105%] -top-4 bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xl rounded px-2.5 py-1 text-xs whitespace-nowrap pointer-events-none font-mono font-medium">
                                               {c.size_in}" Casing Shoe @ {c.depth_m}m
                                             </div>
                                           </div>
                                         );
                                       })}
 
+                                      {/* Incident Markers */}
                                       {well.events?.map((ev, i) => {
                                         const topPct = (ev.depth_m / scaleMax) * 100;
                                         const Icon = eventIcon(ev.type);
                                         return (
                                           <div
                                             key={`e-${i}`}
-                                            className="group absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 bg-white rounded-full p-1.5 shadow-md border-2 border-slate-200 text-red-500 cursor-pointer hover:border-red-400 hover:scale-110 transition-transform"
+                                            className="group absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 bg-surface rounded-full p-1.5 shadow-md border-2 border-danger-500 text-danger-500 cursor-pointer hover:border-danger-400 hover:scale-125 transition-transform"
                                             style={{ top: `${topPct}%` }}
                                           >
-                                            <span className="text-sm">{Icon}</span>
-                                            <div className="hidden group-hover:flex flex-col absolute z-50 left-[120%] top-1/2 -translate-y-1/2 bg-white shadow-2xl border border-slate-200 rounded-lg p-3 text-xs w-60 text-left pointer-events-none">
-                                              <div className="font-bold text-slate-900 uppercase mb-2 border-b border-slate-100 pb-1 flex items-center gap-1.5">
-                                                <span className="text-red-500">{Icon}</span>
-                                                {ev.type.replace(/_/g, ' ')}
+                                            <span className="text-xs font-bold leading-none">{Icon}</span>
+                                            <div className="hidden group-hover:flex flex-col absolute z-50 left-[120%] top-1/2 -translate-y-1/2 bg-surface shadow-2xl border border-border rounded-xl p-3 text-xs w-64 text-left pointer-events-none">
+                                              <div className="font-bold text-danger-500 uppercase mb-2 border-b border-border pb-1 flex items-center gap-1.5">
+                                                <span>{Icon}</span>
+                                                <span>{ev.type.replace(/_/g, ' ')}</span>
                                               </div>
                                               {ev.description && (
-                                                <div className="mb-2 text-slate-600 italic">
+                                                <div className="mb-2.5 text-muted italic text-[11px] leading-relaxed">
                                                   "{ev.description}"
                                                 </div>
                                               )}
-                                              <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 bg-slate-50 p-2 rounded">
-                                                <span className="text-slate-500">Depth:</span>
-                                                <span className="font-semibold text-slate-900 font-mono">
+                                              <div className="grid grid-cols-2 gap-x-2 gap-y-1 bg-surface-secondary/50 p-2 rounded-lg text-[11px]">
+                                                <span className="text-muted">Depth:</span>
+                                                <span className="font-semibold text-foreground font-mono">
                                                   {ev.depth_m}m
                                                 </span>
-                                                <span className="text-slate-500">NPT Loss:</span>
-                                                <span className="font-semibold text-red-600 font-mono">
+                                                <span className="text-muted">NPT Loss:</span>
+                                                <span className="font-semibold text-danger-500 font-mono">
                                                   {ev.npt_hours} hrs
                                                 </span>
-                                                <span className="text-slate-500">Mud Wt:</span>
-                                                <span className="font-semibold text-slate-900 font-mono">
+                                                <span className="text-muted">Mud Wt:</span>
+                                                <span className="font-semibold text-foreground font-mono">
                                                   {ev.mud_weight_ppg} ppg
                                                 </span>
                                               </div>
@@ -379,40 +447,39 @@ function CorrelationContent() {
                   </Card>
                 </div>
 
+                {/* Sidebar Legend & Notes */}
                 <div className="lg:col-span-1 space-y-6">
                   <Card>
-                    <CardBody className="p-5">
-                      <h3 className="font-semibold text-heading mb-4 text-sm uppercase tracking-wider">
-                        Lithology Legend
-                      </h3>
-                      <div className="grid grid-cols-2 gap-2">
+                    <CardHeader title="Lithology Legend" />
+                    <CardBody className="p-5 pt-0">
+                      <div className="grid grid-cols-2 gap-2.5">
                         {[
                           'Sandstone', 'Shale', 'Limestone', 'Siltstone',
                           'Claystone', 'Dolomite', 'Basalt', 'Coal'
                         ].map((lith) => (
                           <div key={lith} className="flex items-center gap-2">
                             <div
-                              className="w-3.5 h-3.5 rounded-sm border border-default-border shrink-0"
+                              className="w-3.5 h-3.5 rounded-sm border border-black/10 dark:border-white/10 shrink-0"
                               style={{ backgroundColor: lithologyColor(lith) }}
                             />
-                            <span className="text-xs text-heading capitalize">{lith}</span>
+                            <span className="text-xs text-foreground font-medium capitalize">{lith}</span>
                           </div>
                         ))}
                       </div>
 
-                      <h3 className="font-semibold text-heading mt-6 mb-3 text-sm uppercase tracking-wider">
+                      <h4 className="font-semibold text-foreground mt-6 mb-3 text-xs uppercase tracking-wider">
                         Well Markers
-                      </h3>
+                      </h4>
                       <div className="space-y-2.5 text-xs">
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 flex items-center justify-center bg-white rounded-full border border-slate-300 shadow-sm text-red-500 text-[10px]">
-                            ?
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-5 h-5 flex items-center justify-center bg-danger-50 dark:bg-danger-950/40 rounded-full border border-danger-300 dark:border-danger-800 text-danger-500 text-[10px] font-bold">
+                            !
                           </div>
-                          <span className="text-heading">Drilling Incident (Kick / Loss / Stuck)</span>
+                          <span className="text-muted">Drilling Incident (Kick / Loss / Stuck)</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <div className="w-5 h-[3px] bg-slate-800 rounded" />
-                          <span className="text-heading">Casing Shoe Setting Depth</span>
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-5 h-[3px] bg-foreground rounded" />
+                          <span className="text-muted">Casing Shoe Setting Depth</span>
                         </div>
                       </div>
                     </CardBody>
@@ -425,7 +492,7 @@ function CorrelationContent() {
                         <span>Correlation Insights</span>
                       </div>
                       <p className="text-xs text-muted leading-relaxed">
-                        Lithological transitions aligned across depths highlight regional dip and thickness variations. Hover over intervals and markers for specific formation tops and historical NPT incidents.
+                        Lithological transitions aligned across depths highlight regional dip, facies changes, and thickness variations. Hover over intervals and markers for specific formation tops and historical NPT incidents.
                       </p>
                     </CardBody>
                   </Card>
@@ -439,7 +506,7 @@ function CorrelationContent() {
                 <CardBody className="p-6">
                   <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
                     <div>
-                      <h3 className="font-semibold text-heading text-base">
+                      <h3 className="font-bold text-foreground text-base">
                         Depth Profile Comparison: {METRIC_CONFIG[selectedMetric].label}
                       </h3>
                       <p className="text-xs text-muted mt-1">
@@ -447,16 +514,16 @@ function CorrelationContent() {
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+                    <div className="flex flex-wrap gap-1 bg-surface-secondary p-1 rounded-xl border border-border">
                       {(Object.keys(METRIC_CONFIG) as MetricKey[]).map((key) => (
                         <button
                           key={key}
                           onClick={() => setSelectedMetric(key)}
                           className={cn(
-                            'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
+                            'px-3 py-1.5 text-xs font-medium rounded-lg transition-colors',
                             selectedMetric === key
-                              ? 'bg-white text-primary shadow-sm font-semibold'
-                              : 'text-muted hover:text-heading'
+                              ? 'bg-surface text-primary shadow-sm font-semibold'
+                              : 'text-muted hover:text-foreground'
                           )}
                         >
                           {key === 'rop_m_hr' ? 'ROP' :
@@ -474,25 +541,36 @@ function CorrelationContent() {
                     <div className="h-[520px] w-full pt-4">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={chartData} margin={{ top: 10, right: 30, left: 10, bottom: 25 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border" opacity={0.6} />
                           <XAxis
                             dataKey="depth_m"
-                            label={{ value: 'Measured Depth (m)', position: 'insideBottom', offset: -15, fill: '#64748b', fontSize: 12 }}
-                            tick={{ fill: '#64748b', fontSize: 11 }}
+                            stroke="currentColor"
+                            className="text-muted"
+                            label={{ value: 'Measured Depth (m)', position: 'insideBottom', offset: -15, fill: 'currentColor', fontSize: 12 }}
+                            tick={{ fill: 'currentColor', fontSize: 11 }}
                           />
                           <YAxis
+                            stroke="currentColor"
+                            className="text-muted"
                             label={{
                               value: `${METRIC_CONFIG[selectedMetric].label} (${METRIC_CONFIG[selectedMetric].unit})`,
                               angle: -90,
                               position: 'insideLeft',
-                              fill: '#64748b',
+                              fill: 'currentColor',
                               fontSize: 12
                             }}
-                            tick={{ fill: '#64748b', fontSize: 11 }}
+                            tick={{ fill: 'currentColor', fontSize: 11 }}
                             domain={METRIC_CONFIG[selectedMetric].domain as any}
                           />
                           <Tooltip
-                            contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '12px' }}
+                            contentStyle={{
+                              backgroundColor: 'var(--surface)',
+                              color: 'var(--foreground)',
+                              borderRadius: '12px',
+                              border: '1px solid var(--border)',
+                              fontSize: '12px',
+                              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)'
+                            }}
                             formatter={(value: any, name: any) => [
                               `${Number(value).toFixed(2)} ${METRIC_CONFIG[selectedMetric].unit}`,
                               drillingParams?.wells.find(w => w.well_id === name)?.well_name || name
@@ -532,53 +610,51 @@ function CorrelationContent() {
             {/* TAB 3: Formation Risk Matrix */}
             <TabsContent value="risks">
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h3 className="font-semibold text-heading text-base">
-                      Formation-Specific Geo-Hazard Risk Matrix
-                    </h3>
-                    <p className="text-xs text-muted mt-0.5">
-                      Statistical aggregation of kicks, loss of circulation, differential sticking, and non-productive time across penetrated formations.
-                    </p>
-                  </div>
+                <div>
+                  <h3 className="font-bold text-foreground text-base">
+                    Formation-Specific Geo-Hazard Risk Matrix
+                  </h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    Statistical aggregation of kicks, loss of circulation, differential sticking, and non-productive time across penetrated formations.
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4">
                   {formationRisks?.formations.map((f: FormationRiskRecord) => {
                     const isExpanded = expandedFormation === f.formation_name;
                     return (
-                      <Card key={f.formation_name} className="border border-default-border hover:border-slate-300 transition-colors">
+                      <Card key={f.formation_name} className="hover:border-primary/40 transition-colors">
                         <CardBody className="p-5">
                           <div
                             className="flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none"
                             onClick={() => setExpandedFormation(isExpanded ? null : f.formation_name)}
                           >
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-3.5">
                               <div
-                                className="w-4 h-10 rounded border border-black/10 shrink-0"
+                                className="w-4 h-11 rounded-md border border-black/10 dark:border-white/10 shrink-0"
                                 style={{ backgroundColor: lithologyColor(f.lithology) }}
                               />
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <h4 className="font-bold text-heading text-base">
+                                  <h4 className="font-bold text-foreground text-base">
                                     {f.formation_name}
                                   </h4>
                                   <Badge
                                     variant={
-                                      f.risk_level === 'Critical' ? 'critical' :
-                                      f.risk_level === 'High' ? 'high' :
-                                      f.risk_level === 'Medium' ? 'medium' : 'low'
+                                      f.risk_level === 'Critical' ? 'danger' :
+                                      f.risk_level === 'High' ? 'danger' :
+                                      f.risk_level === 'Medium' ? 'warning' : 'success'
                                     }
                                   >
                                     {f.risk_level} Risk ({f.risk_score}/100)
                                   </Badge>
                                 </div>
-                                <div className="text-xs text-muted flex items-center gap-2 mt-1">
-                                  <span className="capitalize font-medium text-slate-700">{f.lithology}</span>
-                                  <span>?</span>
-                                  <span>Penetrated in <strong className="text-slate-800">{f.wells_penetrated} wells</strong></span>
-                                  <span>?</span>
-                                  <span>Depth: <strong className="text-slate-800 font-mono">{f.avg_top_depth_m}m - {f.avg_base_depth_m}m</strong> (~{f.avg_thickness_m}m thick)</span>
+                                <div className="text-xs text-muted flex flex-wrap items-center gap-2 mt-1">
+                                  <span className="capitalize font-medium text-foreground">{f.lithology}</span>
+                                  <span>&bull;</span>
+                                  <span>Penetrated in <strong className="text-foreground">{f.wells_penetrated} wells</strong></span>
+                                  <span>&bull;</span>
+                                  <span>Depth: <strong className="text-foreground font-mono">{f.avg_top_depth_m}m - {f.avg_base_depth_m}m</strong> (~{f.avg_thickness_m}m thick)</span>
                                 </div>
                               </div>
                             </div>
@@ -587,69 +663,75 @@ function CorrelationContent() {
                               <div className="flex items-center gap-4 text-xs font-mono">
                                 <div className="text-center">
                                   <div className="text-muted text-[10px] uppercase font-sans">Kicks</div>
-                                  <div className={cn('font-bold', f.kick_count > 0 ? 'text-red-600' : 'text-slate-700')}>
+                                  <div className={cn('font-bold', f.kick_count > 0 ? 'text-danger-500' : 'text-foreground')}>
                                     {f.kick_count}
                                   </div>
                                 </div>
                                 <div className="text-center">
                                   <div className="text-muted text-[10px] uppercase font-sans">Losses</div>
-                                  <div className={cn('font-bold', f.loss_count > 0 ? 'text-amber-600' : 'text-slate-700')}>
+                                  <div className={cn('font-bold', f.loss_count > 0 ? 'text-warning-500' : 'text-foreground')}>
                                     {f.loss_count}
                                   </div>
                                 </div>
                                 <div className="text-center">
                                   <div className="text-muted text-[10px] uppercase font-sans">Stuck Pipe</div>
-                                  <div className={cn('font-bold', f.stuck_pipe_count > 0 ? 'text-red-600' : 'text-slate-700')}>
+                                  <div className={cn('font-bold', f.stuck_pipe_count > 0 ? 'text-danger-500' : 'text-foreground')}>
                                     {f.stuck_pipe_count}
                                   </div>
                                 </div>
-                                <div className="text-center border-l pl-4 border-slate-200">
+                                <div className="text-center border-l pl-4 border-border">
                                   <div className="text-muted text-[10px] uppercase font-sans">Total NPT</div>
-                                  <div className={cn('font-bold', f.total_npt_hours > 0 ? 'text-red-600' : 'text-slate-700')}>
+                                  <div className={cn('font-bold', f.total_npt_hours > 0 ? 'text-danger-500' : 'text-foreground')}>
                                     {f.total_npt_hours}h
                                   </div>
                                 </div>
                               </div>
 
-                              <button className="text-muted hover:text-heading p-1">
+                              <button
+                                aria-label="Toggle details"
+                                className="text-muted hover:text-foreground p-1.5 rounded-lg hover:bg-surface-secondary transition-colors"
+                              >
                                 {isExpanded ? <ChevronDown className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
                               </button>
                             </div>
                           </div>
 
-                          <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="p-3 rounded bg-amber-50/60 border border-amber-200/60 text-xs">
-                              <span className="font-semibold text-amber-900 block mb-1">
+                          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs">
+                              <span className="font-semibold text-amber-600 dark:text-amber-400 block mb-1">
                                 Primary Hazard Identified:
                               </span>
-                              <span className="text-amber-800">{f.primary_hazard}</span>
+                              <span className="text-foreground">{f.primary_hazard}</span>
                             </div>
-                            <div className="p-3 rounded bg-blue-50/60 border border-blue-200/60 text-xs">
-                              <span className="font-semibold text-blue-900 block mb-1">
+                            <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs">
+                              <span className="font-semibold text-primary block mb-1">
                                 Engineering Mitigation Protocol:
                               </span>
-                              <span className="text-blue-800">{f.recommended_mitigation}</span>
+                              <span className="text-foreground">{f.recommended_mitigation}</span>
                             </div>
                           </div>
 
                           {isExpanded && f.incident_samples && f.incident_samples.length > 0 && (
-                            <div className="mt-4 pt-4 border-t border-slate-100">
-                              <h5 className="text-xs font-semibold text-heading mb-3 uppercase tracking-wider">
+                            <div className="mt-4 pt-4 border-t border-border">
+                              <h5 className="text-xs font-semibold text-foreground mb-3 uppercase tracking-wider">
                                 Recorded Offset Incidents ({f.incident_samples.length})
                               </h5>
                               <div className="space-y-2">
                                 {f.incident_samples.map((inc, i) => (
-                                  <div key={i} className="p-3 rounded bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
+                                  <div
+                                    key={i}
+                                    className="p-3 rounded-xl bg-surface-secondary/60 border border-border text-xs flex flex-wrap items-center justify-between gap-2"
+                                  >
                                     <div className="flex items-center gap-2">
-                                      <span className="font-semibold text-heading">{inc.well_name}</span>
-                                      <Badge variant="danger" className="capitalize">
+                                      <span className="font-semibold text-foreground">{inc.well_name}</span>
+                                      <Badge variant="danger" className="capitalize text-[10px]">
                                         {inc.type.replace(/_/g, ' ')}
                                       </Badge>
-                                      <span className="text-slate-500 font-mono">@ {inc.depth_m}m</span>
+                                      <span className="text-muted font-mono">@ {inc.depth_m}m</span>
                                     </div>
                                     <div className="flex items-center gap-4">
-                                      <span className="text-slate-600 italic">"{inc.description}"</span>
-                                      <span className="font-semibold text-red-600 font-mono shrink-0">
+                                      <span className="text-muted italic">"{inc.description}"</span>
+                                      <span className="font-semibold text-danger-500 font-mono shrink-0">
                                         +{inc.npt_hours}h NPT
                                       </span>
                                     </div>
@@ -669,11 +751,15 @@ function CorrelationContent() {
             {/* TAB 4: Offset Well Comparison Table */}
             <TabsContent value="comparison">
               <Card>
+                <CardHeader
+                  title="Offset Well Technical Ledger"
+                  subtitle="Key casing design, total vertical depth, and hazard frequency comparison"
+                />
                 <CardBody className="p-0">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm border-collapse">
                       <thead>
-                        <tr className="border-b border-default-border bg-slate-50/70 text-xs font-semibold uppercase tracking-wider text-muted">
+                        <tr className="border-b border-border bg-surface-secondary/40 text-xs font-semibold uppercase tracking-wider text-muted">
                           <th className="p-4">Well Identifier</th>
                           <th className="p-4">Total Depth</th>
                           <th className="p-4">Formations</th>
@@ -683,16 +769,16 @@ function CorrelationContent() {
                           <th className="p-4 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-default-border">
+                      <tbody className="divide-y divide-border">
                         {correlationData.wells.map((well) => {
                           const totalNpt = well.events?.reduce((acc, ev) => acc + (ev.npt_hours || 0), 0) || 0;
                           return (
-                            <tr key={well.well_id} className="hover:bg-slate-50/50 transition-colors">
+                            <tr key={well.well_id} className="hover:bg-surface-secondary/40 transition-colors">
                               <td className="p-4">
-                                <div className="font-semibold text-heading">{well.name}</div>
+                                <div className="font-semibold text-foreground">{well.name}</div>
                                 <div className="text-xs text-muted font-mono">{well.well_id}</div>
                               </td>
-                              <td className="p-4 font-mono font-medium text-slate-800">
+                              <td className="p-4 font-mono font-medium text-foreground">
                                 {well.total_depth_m ? `${well.total_depth_m}m` : '--'}
                               </td>
                               <td className="p-4">
@@ -700,43 +786,43 @@ function CorrelationContent() {
                                   {well.formations.slice(0, 3).map((f, i) => (
                                     <span
                                       key={i}
-                                      className="px-2 py-0.5 rounded text-[11px] font-medium border border-slate-200"
+                                      className="px-2 py-0.5 rounded text-[11px] font-medium border border-border text-foreground"
                                       style={{ backgroundColor: lithologyColor(f.lithology) }}
                                     >
                                       {f.name}
                                     </span>
                                   ))}
                                   {well.formations.length > 3 && (
-                                    <span className="text-xs text-muted">+{well.formations.length - 3} more</span>
+                                    <span className="text-xs text-muted font-mono">+{well.formations.length - 3} more</span>
                                   )}
                                 </div>
                               </td>
-                              <td className="p-4 font-mono text-xs text-slate-600">
+                              <td className="p-4 font-mono text-xs text-muted">
                                 {well.casings?.length || 0} strings
                               </td>
                               <td className="p-4">
                                 {well.events && well.events.length > 0 ? (
-                                  <Badge variant="danger">
+                                  <Badge variant="danger" className="text-[10px]">
                                     {well.events.length} event{well.events.length > 1 ? 's' : ''}
                                   </Badge>
                                 ) : (
-                                  <Badge variant="success">0 incidents</Badge>
+                                  <Badge variant="success" className="text-[10px]">0 incidents</Badge>
                                 )}
                               </td>
                               <td className="p-4 font-mono font-semibold text-xs">
                                 {totalNpt > 0 ? (
-                                  <span className="text-red-600">{totalNpt} hrs</span>
+                                  <span className="text-danger-500">{totalNpt} hrs</span>
                                 ) : (
-                                  <span className="text-slate-400">0 hrs</span>
+                                  <span className="text-muted font-normal">0 hrs</span>
                                 )}
                               </td>
                               <td className="p-4 text-right">
                                 <Link
                                   href={`/nearby-wells/${encodeURIComponent(well.well_id)}`}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline group"
                                 >
                                   <span>Dossier</span>
-                                  <ExternalLink className="w-3 h-3" />
+                                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                                 </Link>
                               </td>
                             </tr>

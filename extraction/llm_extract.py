@@ -3,9 +3,12 @@ import json
 import jsonschema
 import re
 import time
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from tqdm import tqdm
 from utils.llm_client import client, MODEL, EXTRA_BODY
+
+logger = logging.getLogger(__name__)
 
 # Load schema
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.json")
@@ -253,6 +256,7 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     if chunk_size <= overlap:
         raise ValueError("LLM_CHUNK_SIZE must be greater than LLM_CHUNK_OVERLAP")
     results_list = []
+    extraction_errors = []
     
     if len(full_text) == 0:
         return None
@@ -281,7 +285,19 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
                   bar_format="  {l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]") as pbar:
             for future in as_completed(future_to_idx):
                 idx, source_pages = future_to_idx[future]
-                res = future.result()
+                try:
+                    res = future.result()
+                except Exception as exc:
+                    # A single oversized/invalid chunk must not erase successful
+                    # chunks or leave large-file ingestion without a reason.
+                    extraction_errors.append({
+                        "chunk": idx,
+                        "source_pages": source_pages,
+                        "error": str(exc),
+                    })
+                    logger.warning("LLM extraction failed for chunk %s (pages %s): %s", idx, source_pages, exc)
+                    pbar.update(1)
+                    continue
                 if res:
                     res["_source_pages"] = source_pages
                     results_list.append(res)
@@ -290,6 +306,18 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
     print(f"  [Timer]  LLM Extraction: {_extract_elapsed:.2f}s total | {len(chunks)} chunks | {_extract_elapsed/max(len(chunks),1):.2f}s avg/chunk")
             
     structured_data = merge_extractions(results_list)
+    if extraction_errors:
+        logger.warning(
+            "%s/%s extraction chunks failed for %s",
+            len(extraction_errors), len(chunks), doc_id,
+        )
+    if not results_list and extraction_errors:
+        raise RuntimeError(
+            f"LLM extraction failed for all {len(chunks)} chunks of {doc_id}. "
+            f"First error: {extraction_errors[0]['error']}"
+        )
+    if not results_list:
+        raise RuntimeError(f"LLM extraction returned no structured records for {doc_id}.")
     
     if structured_data:
         os.makedirs(output_dir, exist_ok=True)
@@ -300,6 +328,8 @@ def process_raw_json(raw_json_path, output_dir="data/structured"):
             structured_data["well_id"] = doc_id
         if doc_data.get("source_filename"):
             structured_data["source_filename"] = doc_data["source_filename"]
+        if extraction_errors:
+            structured_data["extraction_warnings"] = extraction_errors
             
         with open(out_path, 'w', encoding='utf-8') as f:
             json.dump(structured_data, f, indent=2)

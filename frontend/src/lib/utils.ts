@@ -28,8 +28,23 @@ export function formatDepth(m: number): string {
   return `${m.toLocaleString(undefined, { maximumFractionDigits: 0 })} m`;
 }
 
-export function formatTimestamp(ts: number): string {
-  return new Date(ts * 1000).toLocaleTimeString();
+export function toTimestampMilliseconds(ts: number | string): number | null {
+  const numeric = typeof ts === 'string' ? Number(ts) : ts;
+  if (!Number.isFinite(numeric)) return null;
+
+  // API timestamps are Unix seconds, while a few browser-native values may
+  // already be Unix milliseconds. Supporting both prevents 1970-era labels.
+  return Math.abs(numeric) < 1_000_000_000_000 ? numeric * 1000 : numeric;
+}
+
+export function formatTimestamp(ts: number | string): string {
+  const milliseconds = toTimestampMilliseconds(ts);
+  return milliseconds === null ? '—' : new Date(milliseconds).toLocaleTimeString();
+}
+
+export function formatDateTime(ts: number | string): string {
+  const milliseconds = toTimestampMilliseconds(ts);
+  return milliseconds === null ? '—' : new Date(milliseconds).toLocaleString();
 }
 
 export function eventIcon(type: string): string {

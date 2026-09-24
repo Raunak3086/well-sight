@@ -20,8 +20,16 @@ export function ContentLayout({
   maxWidth = '7xl' 
 }: ContentLayoutProps) {
   return (
-    <div className={cn('p-6 mx-auto space-y-6 w-full', maxWidthClasses[maxWidth], className)}>
+    <div
+      data-page-shell
+      className={cn(
+        'page-shell page-enter space-y-6',
+        maxWidthClasses[maxWidth],
+        className
+      )}
+    >
       {children}
     </div>
   );
 }
+

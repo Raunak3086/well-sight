@@ -31,24 +31,18 @@ export function AnomalyScoreGauge({
   const percentage = Math.round(Math.min(1.0, Math.max(0.0, score)) * 100);
 
   // Styling based on severity
-  let strokeColor = '#10b981'; // green
-  let bgColor = 'bg-emerald-50';
-  let textColor = 'text-emerald-700';
-  let badgeVariant: 'low' | 'warning' | 'critical' = 'low';
+  let strokeColor = '#10b981'; // emerald
+  let badgeVariant: 'success' | 'warning' | 'danger' = 'success';
   let statusText = 'System Nominal';
   let StatusIcon = ShieldCheck;
 
   if (severity === 'high' || score >= 0.70) {
     strokeColor = '#ef4444'; // red
-    bgColor = 'bg-red-50';
-    textColor = 'text-red-700';
-    badgeVariant = 'critical';
+    badgeVariant = 'danger';
     statusText = 'High Anomaly Alert';
     StatusIcon = ShieldAlert;
   } else if (severity === 'warning' || score >= 0.40) {
     strokeColor = '#f59e0b'; // amber
-    bgColor = 'bg-amber-50';
-    textColor = 'text-amber-700';
     badgeVariant = 'warning';
     statusText = 'Operational Warning';
     StatusIcon = AlertTriangle;
@@ -66,7 +60,7 @@ export function AnomalyScoreGauge({
         action={
           <div className="flex items-center gap-1.5">
             <Cpu className="w-3.5 h-3.5 text-muted" />
-            <span className="text-[11px] font-mono text-muted font-medium bg-surface px-2 py-0.5 rounded border border-default">
+            <span className="text-[11px] font-mono text-muted font-medium bg-surface-secondary px-2 py-0.5 rounded-md border border-border">
               {modelVersion}
             </span>
           </div>
@@ -81,7 +75,8 @@ export function AnomalyScoreGauge({
               <path
                 d="M 20 85 A 60 60 0 0 1 140 85"
                 fill="none"
-                stroke="#e2e8f0"
+                stroke="currentColor"
+                className="text-border"
                 strokeWidth="12"
                 strokeLinecap="round"
               />
@@ -98,30 +93,30 @@ export function AnomalyScoreGauge({
               />
             </svg>
             <div className="absolute bottom-0 flex flex-col items-center">
-              <span className="text-2xl font-black text-heading font-mono leading-none">
+              <span className="text-2xl font-black text-foreground font-mono leading-none">
                 {score.toFixed(2)}
               </span>
-              <span className="text-[10px] text-muted font-medium uppercase tracking-wider mt-0.5">
+              <span className="text-[10px] text-muted font-semibold uppercase tracking-wider mt-1">
                 Anomaly Index
               </span>
             </div>
           </div>
 
-          <div className="mt-2 flex items-center gap-2">
-            <Badge variant={badgeVariant} dot>
+          <div className="mt-2.5 flex items-center gap-2">
+            <Badge variant={badgeVariant} dot className="text-xs">
               {statusText}
             </Badge>
           </div>
         </div>
 
         {/* Feature Deviation Flags */}
-        <div className="pt-2 border-t border-default space-y-2">
+        <div className="pt-3 border-t border-border space-y-2">
           <div className="flex items-center justify-between text-xs text-muted font-medium">
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-primary" />
               Sensor Deviations
             </span>
-            <span>{flags.length > 0 ? `${flags.length} active` : 'None'}</span>
+            <span className="font-mono">{flags.length > 0 ? `${flags.length} active` : 'None'}</span>
           </div>
 
           {flags.length > 0 ? (
@@ -129,9 +124,9 @@ export function AnomalyScoreGauge({
               {flags.map((flag, idx) => (
                 <span
                   key={idx}
-                  className="text-[11px] font-medium bg-red-100 text-red-800 px-2 py-0.5 rounded border border-red-200 capitalize flex items-center gap-1"
+                  className="text-[11px] font-medium bg-danger-500/10 text-danger-500 px-2 py-0.5 rounded-md border border-danger-500/20 capitalize flex items-center gap-1.5"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-danger-500 animate-pulse" />
                   {flag.replace(/_/g, ' ')}
                 </span>
               ))}
@@ -144,12 +139,12 @@ export function AnomalyScoreGauge({
         </div>
 
         {/* Threshold Reference Footnote */}
-        <div className="flex items-center justify-between text-[10px] text-muted bg-surface p-2 rounded border border-default">
-          <span className="flex items-center gap-1">
-            <Info className="w-3 h-3 text-slate-400" />
+        <div className="flex items-center justify-between text-[11px] text-muted bg-surface-secondary/70 p-2.5 rounded-xl border border-border">
+          <span className="flex items-center gap-1.5">
+            <Info className="w-3.5 h-3.5 text-muted" />
             Software Contamination: 3%
           </span>
-          <span>Normal &lt; 0.40 | High &ge; 0.70</span>
+          <span className="font-mono text-[10px]">Normal &lt; 0.40 | High &ge; 0.70</span>
         </div>
       </CardBody>
     </Card>

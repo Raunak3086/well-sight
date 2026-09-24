@@ -70,13 +70,19 @@ class LostCirculationClassifier:
         is_demo: bool = True,
         source_name: str = "Deterministic Loss Fixture",
     ) -> Dict[str, Any]:
-        """Trains the XGBoost classifier on feature matrix X and target y."""
+        """Trains XGBoost and reports metrics on a held-out test partition."""
         import xgboost as xgb
         from sklearn.metrics import accuracy_score, f1_score
+        from sklearn.model_selection import train_test_split
 
         self.feature_names = list(X.columns)
         self.is_demo = is_demo
         self.dataset_source = source_name
+
+        stratify = y if y.nunique() > 1 and y.value_counts().min() >= 2 else None
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.20, random_state=42, stratify=stratify
+        )
 
         clf = xgb.XGBClassifier(
             n_estimators=100,
@@ -87,16 +93,21 @@ class LostCirculationClassifier:
             eval_metric="mlogloss",
             random_state=42,
         )
-        clf.fit(X, y)
+        clf.fit(X_train, y_train)
         self.model = clf
 
-        preds = clf.predict(X)
-        acc = float(accuracy_score(y, preds))
-        f1_macro = float(f1_score(y, preds, average="macro", zero_division=0))
+        train_preds = clf.predict(X_train)
+        test_preds = clf.predict(X_test)
+        acc = float(accuracy_score(y_test, test_preds))
+        f1_macro = float(f1_score(y_test, test_preds, average="macro", zero_division=0))
         
         self.metrics = {
             "accuracy": round(acc, 4),
             "macro_f1": round(f1_macro, 4),
+            "train_accuracy": round(float(accuracy_score(y_train, train_preds)), 4),
+            "n_train": len(X_train),
+            "n_test": len(X_test),
+            "validation_method": "stratified 80/20 holdout" if stratify is not None else "random 80/20 holdout",
             "n_samples": len(X),
             "n_features": len(self.feature_names),
         }

@@ -101,7 +101,7 @@ def train_risk_model(features_path=None, model_dir=None):
         # ── Classifier ───────────────────────────────────────────────────────
         X_train, X_test, y_train, y_test = train_test_split(
             X, y_class, test_size=test_size, random_state=42,
-            stratify=y_class if len(y_class.unique()) > 1 and len(df) >= 10 else None)
+            stratify=y_class if len(y_class.unique()) > 1 and len(df) >= 10 and y_class.value_counts().min() >= 2 else None)
 
         clf = RandomForestClassifier(
             n_estimators=200,

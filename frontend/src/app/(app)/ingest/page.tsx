@@ -6,9 +6,24 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Switch } from '@/components/ui/Switch';
+import { Alert } from '@/components/ui/Alert';
+import { Progress } from '@/components/ui/Progress';
 import { ingestDocument, getPipelineStatus, getIngestionHistory, validateIngestion } from '@/lib/api';
 import type { PipelineStatus, IngestValidateResponse } from '@/lib/types';
-import { UploadCloud, File, CheckCircle2, Loader2, AlertCircle, Clock, ShieldCheck, Layers, FileText } from 'lucide-react';
+import {
+  UploadCloud,
+  File,
+  CheckCircle2,
+  Loader2,
+  AlertCircle,
+  Clock,
+  ShieldCheck,
+  FileText,
+  FileCheck,
+  X,
+  ArrowRight
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface HistoryEntry {
@@ -76,6 +91,7 @@ export default function IngestPage() {
     setPipelineStatus(null);
     setDocId(null);
     setValidationResult(null);
+    setStagedFile(null);
 
     if (previewMode) {
       try {
@@ -123,12 +139,12 @@ export default function IngestPage() {
 
   const stages = [
     { id: 'Queued', label: 'Queued' },
-    { id: 'Parsing Document', label: 'Parsing document' },
-    { id: 'LLM Data Extraction', label: 'Data extraction' },
-    { id: 'Loading to Graph DB', label: 'Loading graph' },
-    { id: 'Updating Vector Index', label: 'Updating search index' },
-    { id: 'Training Risk Model', label: 'Training risk model' },
-    { id: 'Pipeline Complete', label: 'Completed' },
+    { id: 'Parsing Document', label: 'Parsing Document' },
+    { id: 'LLM Data Extraction', label: 'Data Extraction' },
+    { id: 'Loading to Graph DB', label: 'Knowledge Graph' },
+    { id: 'Updating Vector Index', label: 'Vector Index' },
+    { id: 'Training Risk Model', label: 'Risk Calibration' },
+    { id: 'Pipeline Complete', label: 'Complete' },
   ];
 
   const getStageState = (stageId: string, currentStatus: string, currentStage: string) => {
@@ -152,34 +168,45 @@ export default function IngestPage() {
 
   return (
     <ContentLayout>
-      <PageHeader title="Document Ingestion" description="Upload drilling reports, daily logs, and post-well reviews for AI processing" />
+      <PageHeader
+        title="Document Ingestion & Knowledge Extraction"
+        description="Upload Daily Drilling Reports (DDR), well files, and completion logs for automated NLP entity parsing and GraphRAG ingestion"
+        breadcrumbs={[
+          { label: 'Overview', href: '/dashboard' },
+          { label: 'Document Ingestion' }
+        ]}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 flex flex-col gap-6">
           <Card>
-            <CardBody className="p-8 space-y-6">
-              {/* Preview Mode Toggle */}
-              <div className="flex items-center justify-between bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
-                  <input
-                    type="checkbox"
+            <CardBody className="p-6 md:p-8 space-y-6">
+              {/* Preview Mode Switch Bar */}
+              <div className="flex flex-wrap items-center justify-between bg-surface-secondary/60 p-3.5 rounded-xl border border-border gap-3 text-xs">
+                <div className="flex items-center gap-3">
+                  <Switch
                     checked={previewMode}
-                    onChange={e => setPreviewMode(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4"
+                    onChange={setPreviewMode}
+                    aria-label="Preview and validation mode"
                   />
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Enable Preview & Validation Mode (inspect extracted DDR entities before persistence)</span>
-                </label>
-                <Badge variant={previewMode ? "info" : "low"} className="text-[10px]">
+                  <div className="flex items-center gap-1.5 font-medium text-foreground">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                    <span>DDR Pre-Ingestion Verification (Inspect extracted entities before indexing)</span>
+                  </div>
+                </div>
+                <Badge variant={previewMode ? "info" : "neutral"} className="text-[10px]">
                   {previewMode ? "Validation Preview" : "Direct Ingestion"}
                 </Badge>
               </div>
 
+              {/* Upload Dropzone */}
               <div
                 onClick={handleUploadClick}
                 className={cn(
-                  "border-2 border-dashed rounded-xl flex flex-col items-center justify-center p-10 cursor-pointer transition-colors",
-                  uploading ? "border-primary/50 bg-blue-50/50 cursor-not-allowed" : "border-slate-300 hover:border-primary hover:bg-slate-50"
+                  "border-2 border-dashed rounded-2xl flex flex-col items-center justify-center p-10 cursor-pointer transition-all text-center",
+                  uploading
+                    ? "border-primary/50 bg-primary/5 cursor-not-allowed"
+                    : "border-border hover:border-primary/60 hover:bg-surface-secondary/40"
                 )}
               >
                 <input
@@ -189,72 +216,84 @@ export default function IngestPage() {
                   onChange={handleFileChange}
                   accept=".pdf,.csv,.json,.txt"
                 />
-                {uploading ? (
-                  <Loader2 className="w-10 h-10 text-primary animate-spin mb-3" />
-                ) : (
-                  <UploadCloud className="w-10 h-10 text-muted mb-3" />
-                )}
-                <h3 className="text-base font-semibold text-heading mb-1">
-                  {previewMode ? "Upload DDR to Preview & Validate" : "Click to upload or drag and drop"}
+                <div className="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mb-4">
+                  {uploading ? (
+                    <Loader2 className="w-8 h-8 animate-spin" />
+                  ) : (
+                    <UploadCloud className="w-8 h-8" />
+                  )}
+                </div>
+                <h3 className="text-base font-bold text-foreground mb-1">
+                  {previewMode ? "Upload DDR for Extraction & Validation" : "Click to select or drop drilling log"}
                 </h3>
-                <p className="text-xs text-muted">PDF, CSV, or structured JSON drilling logs (max 100MB)</p>
+                <p className="text-xs text-muted max-w-sm mb-4 leading-relaxed">
+                  Support for Daily Drilling Reports (PDF), WITSML / CSV sensor dumps, or structured JSON completion records (max 100MB).
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface border border-border text-muted">.PDF</span>
+                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface border border-border text-muted">.CSV</span>
+                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface border border-border text-muted">.JSON</span>
+                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface border border-border text-muted">.TXT</span>
+                </div>
               </div>
 
               {/* Validation Preview Card */}
               {validationResult && (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-4 text-xs animate-in fade-in-50">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                <div className="bg-surface-secondary/50 border border-border rounded-2xl p-5 space-y-4 text-xs animate-in fade-in-50">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500">
+                        <FileCheck className="w-5 h-5" />
+                      </div>
                       <div>
-                        <h4 className="font-semibold text-slate-800 text-sm">DDR Extraction Preview</h4>
-                        <span className="text-slate-500">File: {stagedFile?.name}</span>
+                        <h4 className="font-bold text-foreground text-sm">DDR Verification Report</h4>
+                        <span className="text-muted text-[11px] font-mono">File: {stagedFile?.name}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant={validationResult.is_valid ? "success" : "warning"} className="text-xs">
                         {validationResult.is_valid ? "Ready for Ingestion" : "Validation Warnings"}
                       </Badge>
-                      <Badge variant="info" className="text-xs">
+                      <Badge variant="info" className="text-xs font-mono">
                         Confidence: {Math.round((validationResult.confidence_scores?.overall || 0) * 100)}%
                       </Badge>
                     </div>
                   </div>
 
                   {/* Metadata Grid */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-3 rounded-lg border border-slate-200">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-surface p-3.5 rounded-xl border border-border">
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase">Well ID</span>
-                      <span className="font-semibold text-slate-800">{validationResult.document_metadata.well_id}</span>
+                      <span className="text-[10px] text-muted block uppercase tracking-wider font-semibold">Well Identifier</span>
+                      <span className="font-bold text-foreground font-mono">{validationResult.document_metadata.well_id}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase">Document Type</span>
-                      <span className="font-semibold text-slate-800 capitalize">
+                      <span className="text-[10px] text-muted block uppercase tracking-wider font-semibold">Document Type</span>
+                      <span className="font-semibold text-foreground capitalize">
                         {(validationResult.document_metadata.document_type || 'DDR').replace('_', ' ')}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase">Detected Formations</span>
-                      <span className="font-semibold text-slate-800">
-                        {validationResult.detected_formations.join(', ') || 'None'}
+                      <span className="text-[10px] text-muted block uppercase tracking-wider font-semibold">Formations Logged</span>
+                      <span className="font-semibold text-foreground truncate block">
+                        {validationResult.detected_formations.join(', ') || 'None identified'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 block uppercase">Depth Interval</span>
-                      <span className="font-semibold text-slate-800">
-                        {validationResult.detected_depths.depth_from_m ?? '0'} - {validationResult.detected_depths.depth_to_m ?? 'TD'} m
+                      <span className="text-[10px] text-muted block uppercase tracking-wider font-semibold">Depth Range</span>
+                      <span className="font-semibold text-foreground font-mono">
+                        {validationResult.detected_depths.depth_from_m ?? '0'}m - {validationResult.detected_depths.depth_to_m ?? 'TD'}m
                       </span>
                     </div>
                   </div>
 
                   {/* Validation Warnings */}
                   {validationResult.validation_warnings.length > 0 && (
-                    <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-lg text-amber-900 space-y-1">
-                      <div className="font-semibold text-[11px] uppercase flex items-center gap-1 text-amber-800">
+                    <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 space-y-1">
+                      <div className="font-semibold text-xs uppercase tracking-wider flex items-center gap-1.5">
                         <AlertCircle className="w-3.5 h-3.5" />
-                        Extraction Warnings ({validationResult.validation_warnings.length})
+                        <span>Extraction Warnings ({validationResult.validation_warnings.length})</span>
                       </div>
-                      <ul className="list-disc list-inside text-[11px] space-y-0.5 text-amber-800/90">
+                      <ul className="list-disc list-inside text-[11px] space-y-0.5 text-foreground/80">
                         {validationResult.validation_warnings.map((w, idx) => (
                           <li key={idx}>{w}</li>
                         ))}
@@ -264,30 +303,30 @@ export default function IngestPage() {
 
                   {/* Extracted Events Table */}
                   <div className="space-y-2">
-                    <span className="font-semibold text-slate-700 block text-xs">
-                      Extracted Events ({validationResult.extracted_events.length})
+                    <span className="font-bold text-foreground block text-xs">
+                      Extracted Geomechanical & Drilling Incidents ({validationResult.extracted_events.length})
                     </span>
-                    <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px]">
+                    <div className="border border-border rounded-xl overflow-hidden bg-surface">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-surface-secondary/60 border-b border-border text-muted text-[11px] font-semibold uppercase tracking-wider">
                           <tr>
-                            <th className="p-2">Event</th>
-                            <th className="p-2">Depth</th>
-                            <th className="p-2">Formation</th>
-                            <th className="p-2">Remedial Action</th>
-                            <th className="p-2 text-right">Confidence</th>
+                            <th className="p-2.5">Event Type</th>
+                            <th className="p-2.5">Depth</th>
+                            <th className="p-2.5">Formation</th>
+                            <th className="p-2.5">Remedial Action</th>
+                            <th className="p-2.5 text-right">Confidence</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody className="divide-y divide-border">
                           {validationResult.extracted_events.map((ev, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50">
-                              <td className="p-2 font-medium capitalize text-slate-800">
-                                {ev.event_type.replace('_', ' ')}
+                            <tr key={idx} className="hover:bg-surface-secondary/40 transition-colors">
+                              <td className="p-2.5 font-semibold capitalize text-foreground">
+                                {ev.event_type.replace(/_/g, ' ')}
                               </td>
-                              <td className="p-2 font-mono text-slate-600">{ev.depth_m} m</td>
-                              <td className="p-2 text-slate-600">{ev.formation || '—'}</td>
-                              <td className="p-2 text-slate-600 truncate max-w-[200px]">{ev.remedial_action || '—'}</td>
-                              <td className="p-2 text-right font-mono text-slate-700">
+                              <td className="p-2.5 font-mono text-muted">{ev.depth_m} m</td>
+                              <td className="p-2.5 text-muted">{ev.formation || '—'}</td>
+                              <td className="p-2.5 text-muted truncate max-w-[200px]">{ev.remedial_action || '—'}</td>
+                              <td className="p-2.5 text-right font-mono text-foreground font-medium">
                                 {Math.round((ev.confidence || 0.8) * 100)}%
                               </td>
                             </tr>
@@ -297,8 +336,8 @@ export default function IngestPage() {
                     </div>
                   </div>
 
-                  {/* Confirm or Discard Buttons */}
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                  {/* Confirm or Discard Actions */}
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-border">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -306,7 +345,9 @@ export default function IngestPage() {
                         setValidationResult(null);
                         setStagedFile(null);
                       }}
+                      className="font-medium"
                     >
+                      <X className="w-3.5 h-3.5 mr-1" />
                       Discard
                     </Button>
                     <Button
@@ -314,6 +355,7 @@ export default function IngestPage() {
                       size="sm"
                       onClick={handleConfirmIngest}
                       isLoading={uploading}
+                      className="font-semibold"
                     >
                       <CheckCircle2 className="w-4 h-4 mr-1.5" />
                       Confirm & Ingest Document
@@ -324,80 +366,94 @@ export default function IngestPage() {
             </CardBody>
           </Card>
 
+          {/* Pipeline Stepper & Progress Card */}
           {pipelineStatus && (
             <Card>
-              <CardHeader title="Processing Pipeline" />
+              <CardHeader
+                title="Knowledge Pipeline Execution"
+                subtitle="Live status of automated document parsing, LLM entity extraction, graph mapping, and index calibration"
+              />
               <CardBody className="p-6">
-                <div className="relative flex justify-between items-center mb-8">
-                  <div className="absolute left-0 right-0 top-1/2 h-0.5 bg-slate-100 -z-10" />
+                <div className="relative flex justify-between items-center mb-8 overflow-x-auto pb-2">
+                  <div className="absolute left-6 right-6 top-4 h-0.5 bg-border -z-0" />
                   {stages.map((stage) => {
                     const state = getStageState(stage.id, pipelineStatus.status, pipelineStatus.stage || 'Queued');
                     return (
-                      <div key={stage.id} className="flex flex-col items-center gap-2 bg-white px-2">
+                      <div key={stage.id} className="flex flex-col items-center gap-2 bg-surface px-2 z-10 min-w-[70px]">
                         <div className={cn(
-                          "w-8 h-8 rounded-full flex items-center justify-center text-white text-sm shadow-sm",
-                          state === 'done' ? "bg-green-500" :
-                          state === 'active' ? "bg-primary animate-pulse" :
-                          state === 'error' ? "bg-red-500" : "bg-slate-200 text-slate-400"
+                          "w-8 h-8 rounded-full flex items-center justify-center text-white text-xs shadow-sm transition-all",
+                          state === 'done' ? "bg-emerald-500" :
+                          state === 'active' ? "bg-primary ring-4 ring-primary/20 animate-pulse" :
+                          state === 'error' ? "bg-danger-500" : "bg-surface-secondary text-muted border border-border"
                         )}>
-                          {state === 'done' ? <CheckCircle2 className="w-5 h-5" /> :
-                           state === 'error' ? <AlertCircle className="w-5 h-5" /> :
-                           state === 'active' ? <Loader2 className="w-4 h-4 animate-spin" /> :
-                           <Clock className="w-4 h-4" />}
+                          {state === 'done' ? <CheckCircle2 className="w-4 h-4" /> :
+                           state === 'error' ? <AlertCircle className="w-4 h-4" /> :
+                           state === 'active' ? <Loader2 className="w-4 h-4 animate-spin text-white" /> :
+                           <Clock className="w-3.5 h-3.5" />}
                         </div>
-                        <span className={cn("text-xs font-medium", state === 'pending' ? "text-muted" : "text-heading")}>
+                        <span className={cn(
+                          "text-[11px] font-medium text-center",
+                          state === 'pending' ? "text-muted" : "text-foreground font-semibold"
+                        )}>
                           {stage.label}
                         </span>
                       </div>
                     );
                   })}
                 </div>
+
                 {!['done', 'error'].includes(pipelineStatus.status) && (
-                  <div className="w-full bg-slate-100 rounded-full h-2">
-                    <div
-                      className="bg-primary h-2 rounded-full transition-all duration-500"
-                      style={{ width: `${Math.min((pipelineStatus.progress || 0) * 100, 100)}%` }}
-                    />
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs text-muted font-medium">
+                      <span>Pipeline Progress</span>
+                      <span className="font-mono">{Math.round((pipelineStatus.progress || 0) * 100)}%</span>
+                    </div>
+                    <Progress value={Math.min((pipelineStatus.progress || 0) * 100, 100)} />
                   </div>
                 )}
+
                 {pipelineStatus.error && (
-                  <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-600 text-sm rounded-lg flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4" /> {pipelineStatus.error}
-                  </div>
+                  <Alert variant="danger" title="Pipeline Error" className="mt-4">
+                    {pipelineStatus.error}
+                  </Alert>
                 )}
               </CardBody>
             </Card>
           )}
         </div>
 
+        {/* Sidebar: Ingestion History */}
         <div className="lg:col-span-1">
           <Card className="h-full">
-            <CardHeader title="Recent Uploads" />
+            <CardHeader
+              title="Recent Ingestions"
+              subtitle="Recently processed DDR logs"
+            />
             <CardBody className="p-0">
-              <div className="divide-y divide-default-border">
+              <div className="divide-y divide-border">
                 {history.length === 0 ? (
-                  <div className="p-6 text-center text-sm text-muted">
-                    No uploads yet. Upload a document to get started.
+                  <div className="p-8 text-center text-xs text-muted">
+                    No uploads in current session. Upload a drilling document to begin.
                   </div>
                 ) : (
                   history.map((item) => (
-                    <div key={item.doc_id} className="p-4 flex items-center gap-3">
-                      <div className="mt-0.5 p-2 bg-slate-100 text-muted rounded-lg shrink-0">
-                        <File className="w-5 h-5" />
+                    <div key={item.doc_id} className="p-4 flex items-center gap-3 hover:bg-surface-secondary/40 transition-colors">
+                      <div className="p-2 bg-surface-secondary text-primary rounded-xl shrink-0 border border-border">
+                        <File className="w-4 h-4" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <h4 className="text-sm font-semibold text-heading truncate">
+                        <h4 className="text-xs font-bold text-foreground truncate font-mono">
                           {item.filename || item.doc_id}
                         </h4>
-                        <div className="text-xs text-muted mt-1">
-                          {item.stage || item.status}
+                        <div className="text-[11px] text-muted mt-0.5">
+                          <span>{item.stage || item.status}</span>
                           {item.updated_at ? ` · ${formatDate(item.updated_at)}` : ''}
                         </div>
                       </div>
                       {item.status === 'done' ? (
-                        <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                       ) : item.status === 'error' ? (
-                        <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+                        <AlertCircle className="w-4 h-4 text-danger-500 shrink-0" />
                       ) : (
                         <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
                       )}

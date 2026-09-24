@@ -6,22 +6,25 @@ import { cn } from '@/lib/utils';
 export interface EmptyStateProps extends React.HTMLAttributes<HTMLDivElement> {
   title: string;
   description?: string;
+  message?: string;
   icon?: ReactNode;
   action?: ReactNode;
 }
 
-export function EmptyState({ className, title, description, icon, action, ...props }: EmptyStateProps) {
+export function EmptyState({ className, title, description, message, icon, action, ...props }: EmptyStateProps) {
+  const activeDescription = description || message;
+
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200',
+        'flex flex-col items-center justify-center p-8 text-center bg-surface-secondary/40 rounded-2xl border border-dashed border-border',
         className
       )}
       {...props}
     >
-      {icon && <div className="mb-4 text-slate-400">{icon}</div>}
-      <h3 className="text-lg font-semibold text-heading mb-1">{title}</h3>
-      {description && <p className="text-sm text-muted mb-4 max-w-md">{description}</p>}
+      {icon && <div className="mb-4 text-muted">{icon}</div>}
+      <h3 className="text-base font-bold text-foreground mb-1">{title}</h3>
+      {activeDescription && <p className="text-xs text-muted mb-4 max-w-md leading-relaxed">{activeDescription}</p>}
       {action && <div>{action}</div>}
     </div>
   );

@@ -145,13 +145,15 @@ def build_feature_table(output_path=None):
     """
 
     t0 = time.perf_counter()
-    with driver.session() as session:
-        result = session.run(query)
-        data = [r.data() for r in result]
+    try:
+        with driver.session() as session:
+            result = session.run(query)
+            data = [r.data() for r in result]
+    finally:
+        # Always release the driver, including failed Cypher/session attempts.
+        driver.close()
     query_elapsed = time.perf_counter() - t0
     print(f"  [Timer]  Neo4j feature query: {query_elapsed:.2f}s | {len(data)} wells")
-
-    driver.close()
 
     df = pd.DataFrame(data)
 

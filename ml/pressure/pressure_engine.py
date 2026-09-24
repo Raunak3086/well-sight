@@ -163,6 +163,7 @@ class PressureEngine:
     ) -> Dict[str, Any]:
         import xgboost as xgb
         from sklearn.metrics import mean_absolute_error, r2_score
+        from sklearn.model_selection import train_test_split
 
         self.is_demo = is_demo
         self.dataset_source = source_name
@@ -170,23 +171,33 @@ class PressureEngine:
         X = df[PRESSURE_FEATURES]
         y_pp = df["pore_pressure_ppg"]
         y_fg = df["fracture_gradient_ppg"]
+        X_train, X_test, y_pp_train, y_pp_test, y_fg_train, y_fg_test = train_test_split(
+            X, y_pp, y_fg, test_size=0.20, random_state=42
+        )
 
         reg_pp = xgb.XGBRegressor(n_estimators=80, max_depth=4, learning_rate=0.08, random_state=42)
-        reg_pp.fit(X, y_pp)
+        reg_pp.fit(X_train, y_pp_train)
         self.model_pp = reg_pp
 
         reg_fg = xgb.XGBRegressor(n_estimators=80, max_depth=4, learning_rate=0.08, random_state=42)
-        reg_fg.fit(X, y_fg)
+        reg_fg.fit(X_train, y_fg_train)
         self.model_fg = reg_fg
 
-        preds_pp = reg_pp.predict(X)
-        preds_fg = reg_fg.predict(X)
+        train_preds_pp = reg_pp.predict(X_train)
+        train_preds_fg = reg_fg.predict(X_train)
+        preds_pp = reg_pp.predict(X_test)
+        preds_fg = reg_fg.predict(X_test)
 
         self.metrics = {
-            "mae_pp": round(float(mean_absolute_error(y_pp, preds_pp)), 4),
-            "r2_pp": round(float(r2_score(y_pp, preds_pp)), 4),
-            "mae_fg": round(float(mean_absolute_error(y_fg, preds_fg)), 4),
-            "r2_fg": round(float(r2_score(y_fg, preds_fg)), 4),
+            "mae_pp": round(float(mean_absolute_error(y_pp_test, preds_pp)), 4),
+            "r2_pp": round(float(r2_score(y_pp_test, preds_pp)), 4),
+            "mae_fg": round(float(mean_absolute_error(y_fg_test, preds_fg)), 4),
+            "r2_fg": round(float(r2_score(y_fg_test, preds_fg)), 4),
+            "train_mae_pp": round(float(mean_absolute_error(y_pp_train, train_preds_pp)), 4),
+            "train_mae_fg": round(float(mean_absolute_error(y_fg_train, train_preds_fg)), 4),
+            "n_train": len(X_train),
+            "n_test": len(X_test),
+            "validation_method": "80/20 holdout",
             "n_samples": len(df),
         }
         logger.info("Pressure engine trained. Metrics: %s", self.metrics)

@@ -37,7 +37,6 @@ from graph.loader import load_well_to_graph, process_directory, ensure_indexes
 from graph.offset_edges import compute_offset_edges
 from search.faiss_index import build_index_from_structured
 from ml.build_features import build_feature_table
-from ml.train_rf import train_risk_model
 
 UPLOADS_DIR   = os.path.join(BASE_DIR, "data", "raw_uploads")
 STRUCTURED_DIR = os.path.join(BASE_DIR, "data", "structured")
@@ -139,10 +138,6 @@ def run_bootstrap():
     t0 = time.perf_counter()
     try:
         build_feature_table(output_path=os.path.join(BASE_DIR, "data", "ml_features.csv"))
-        train_risk_model(
-            features_path=os.path.join(BASE_DIR, "data", "ml_features.csv"),
-            model_dir=os.path.join(BASE_DIR, "data", "models")
-        )
         try:
             from ml.ensemble import train_ensemble
             train_ensemble(
@@ -151,8 +146,9 @@ def run_bootstrap():
             )
             print("  ✓ Ensemble models trained and saved.")
         except Exception as e:
-            print(f"  ⚠ Ensemble training failed (non-fatal): {e}")
-        print("  ✓ Models trained and saved.")
+            print(f"  ✗ Ensemble training failed: {e}")
+            raise
+        print("  ✓ RF + XGBoost ensemble models trained and saved.")
     except Exception as e:
         print(f"  ✗ ML training failed: {e}")
     stage_times["6. ML Training"] = time.perf_counter() - t0

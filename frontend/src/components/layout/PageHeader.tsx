@@ -1,51 +1,68 @@
+'use client';
+
 import React, { ReactNode } from 'react';
-import Link from 'next/link';
+import { Breadcrumb, BreadcrumbItem } from '@/components/ui/Breadcrumb';
+import { cn } from '@/lib/utils';
 
-interface BreadcrumbItem {
-  label: string;
-  href?: string;
-}
-
-interface PageHeaderProps {
+export interface PageHeaderProps {
   title: string;
   description?: string;
+  badge?: ReactNode;
   actions?: ReactNode;
+  action?: ReactNode;
   breadcrumb?: BreadcrumbItem[];
+  breadcrumbs?: BreadcrumbItem[];
+  kicker?: string;
+  className?: string;
 }
 
-export function PageHeader({ title, description, actions, breadcrumb }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  description,
+  badge,
+  actions,
+  action,
+  breadcrumb,
+  breadcrumbs,
+  kicker = 'NWIS / Intelligence workspace',
+  className,
+}: PageHeaderProps) {
+  const activeBreadcrumbs = breadcrumb || breadcrumbs;
+  const activeActions = actions || action;
+
   return (
-    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 w-full">
-      <div className="flex flex-col space-y-1.5">
-        {breadcrumb && breadcrumb.length > 0 && (
-          <nav className="flex items-center space-x-2 text-sm text-slate-500 mb-1">
-            {breadcrumb.map((item, index) => {
-              const isLast = index === breadcrumb.length - 1;
-              return (
-                <div key={index} className="flex items-center space-x-2">
-                  {item.href && !isLast ? (
-                    <Link href={item.href} className="hover:text-slate-900 transition-colors">
-                      {item.label}
-                    </Link>
-                  ) : (
-                    <span className={isLast ? "text-slate-900 font-medium" : ""}>
-                      {item.label}
-                    </span>
-                  )}
-                  {!isLast && <span className="text-slate-300">/</span>}
-                </div>
-              );
-            })}
-          </nav>
+    <div
+      className={cn(
+        'page-intro flex flex-col md:flex-row md:items-end justify-between gap-6 w-full',
+        className
+      )}
+    >
+      <div className="relative z-1 flex flex-col space-y-2 min-w-0">
+        {activeBreadcrumbs && activeBreadcrumbs.length > 0 && (
+          <div className="mb-1 opacity-80">
+            <Breadcrumb items={activeBreadcrumbs} showHome />
+          </div>
         )}
-        <h1 className="text-3xl font-bold text-slate-900 tracking-tight">{title}</h1>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="eyebrow">{kicker}</span>
+          {badge && <div>{badge}</div>}
+        </div>
+
+        <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.65rem] leading-[1.05] font-extrabold text-foreground tracking-[-0.045em]">
+          {title}
+        </h1>
+
         {description && (
-          <p className="text-sm text-slate-500">{description}</p>
+          <p className="text-sm text-muted max-w-3xl leading-relaxed">
+            {description}
+          </p>
         )}
       </div>
-      {actions && (
-        <div className="flex items-center space-x-3 shrink-0">
-          {actions}
+
+      {activeActions && (
+        <div className="relative z-1 flex items-center gap-2 shrink-0 flex-wrap md:justify-end">
+          {activeActions}
         </div>
       )}
     </div>

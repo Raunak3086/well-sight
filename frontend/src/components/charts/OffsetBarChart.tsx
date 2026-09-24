@@ -6,14 +6,20 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 export interface OffsetBarChartProps {
   data: { name: string; value: number }[];
   height?: number;
+  width?: number;
 }
 
-export function OffsetBarChart({ data, height }: OffsetBarChartProps) {
+export function OffsetBarChart({ data, width, height }: OffsetBarChartProps) {
+  const chartData = data.map((item) => ({
+    ...item,
+    value: Number.isFinite(Number(item.value)) ? Number(item.value) : 0,
+  }));
+
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
       return (
-        <div className="bg-white border border-slate-200 p-2 shadow-sm rounded-md">
-          <p className="text-heading text-[14px] font-medium m-0">{`${label}: ${payload[0].value}`}</p>
+        <div className="bg-surface border border-default p-2.5 shadow-elevated rounded-xl">
+          <p className="text-heading text-xs font-semibold m-0">{`${label}: ${payload[0].value}`}</p>
         </div>
       );
     }
@@ -21,25 +27,32 @@ export function OffsetBarChart({ data, height }: OffsetBarChartProps) {
   };
 
   return (
-    <BarChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-      <XAxis 
-        dataKey="name" 
-        tick={{ fill: '#64748B', fontSize: 12 }} 
-        axisLine={false} 
-        tickLine={false} 
-        dy={10}
+    <BarChart
+      width={width ?? 640}
+      height={height ?? 260}
+      data={chartData}
+      margin={{ top: 8, right: 8, left: -18, bottom: 4 }}
+      barCategoryGap="24%"
+    >
+      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+      <XAxis
+        dataKey="name"
+        tick={{ fill: 'var(--muted)', fontSize: 11 }}
+        axisLine={false}
+        tickLine={false}
+        dy={8}
       />
-      <YAxis 
-        tick={{ fill: '#64748B', fontSize: 12 }} 
-        axisLine={false} 
-        tickLine={false} 
+      <YAxis
+        tick={{ fill: 'var(--muted)', fontSize: 11 }}
+        axisLine={false}
+        tickLine={false}
       />
-      <Tooltip content={<CustomTooltip />} cursor={{ fill: 'transparent' }} />
-      <Bar 
-        dataKey="value" 
-        fill="#2563EB" 
-        radius={[4, 4, 0, 0]} 
+      <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0, 0, 0, 0.04)' }} />
+      <Bar
+        dataKey="value"
+        fill="#2563EB"
+        radius={[6, 6, 0, 0]}
+        minPointSize={4}
         activeBar={{ fill: '#1D4ED8' }}
       />
     </BarChart>

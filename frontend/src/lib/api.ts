@@ -32,6 +32,28 @@ class ApiError extends Error {
   }
 }
 
+export function formatApiErrorDetail(detail: unknown, fallback: string): string {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map(item => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object' && 'msg' in item) return String(item.msg);
+        return null;
+      })
+      .filter((message): message is string => Boolean(message));
+    if (messages.length) return messages.join(' • ');
+  }
+  if (detail && typeof detail === 'object') {
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = getToken();
@@ -51,7 +73,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       }
     }
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.detail || res.statusText, res.status);
+    throw new ApiError(formatApiErrorDetail(body.detail, res.statusText), res.status);
   }
   return res.json();
 }
@@ -100,8 +122,7 @@ export async function ingestDocument(file: File): Promise<{ message: string; doc
       if (window.location.pathname !== '/login') window.location.href = '/login';
     }
     const body = await res.json().catch(() => ({}));
-    const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
-    throw new ApiError(detail || res.statusText, res.status);
+    throw new ApiError(formatApiErrorDetail(body.detail, res.statusText), res.status);
   }
   return res.json();
 }
@@ -348,8 +369,7 @@ export async function generateReport(params: {
       if (window.location.pathname !== '/login') window.location.href = '/login';
     }
     const body = await res.json().catch(() => ({}));
-    const detail = typeof body.detail === 'object' ? JSON.stringify(body.detail) : body.detail;
-    throw new ApiError(detail || res.statusText, res.status);
+    throw new ApiError(formatApiErrorDetail(body.detail, res.statusText), res.status);
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

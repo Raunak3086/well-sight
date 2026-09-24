@@ -67,24 +67,34 @@ class KickDetector:
         is_demo: bool = True,
         source_name: str = "Deterministic Kick Fixture",
     ) -> Dict[str, Any]:
-        """Fits Scaler, PCA, and XGBoost classifier."""
+        """Fits the detector and reports metrics on a held-out test partition."""
         import xgboost as xgb
         from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+        from sklearn.model_selection import train_test_split
 
         self.feature_names = list(X.columns)
         self.is_demo = is_demo
         self.dataset_source = source_name
 
+        # Keep preprocessing leakage-free: fit it only on the training split.
+        stratify = y if y.nunique() > 1 and y.value_counts().min() >= 2 else None
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.20, random_state=42, stratify=stratify
+        )
+
         # Stage 1: Scale & PCA
         self.scaler = StandardScaler()
-        X_scaled = self.scaler.fit_transform(X)
+        X_train_scaled = self.scaler.fit_transform(X_train)
+        X_test_scaled = self.scaler.transform(X_test)
 
         n_comp = min(5, X.shape[1])
         self.pca = PCA(n_components=n_comp, random_state=42)
-        X_pca = self.pca.fit_transform(X_scaled)
+        X_train_pca = self.pca.fit_transform(X_train_scaled)
+        X_test_pca = self.pca.transform(X_test_scaled)
 
         # Concatenate original scaled features and PCA projections for hybrid representation
-        X_hybrid = np.hstack([X_scaled, X_pca])
+        X_train_hybrid = np.hstack([X_train_scaled, X_train_pca])
+        X_test_hybrid = np.hstack([X_test_scaled, X_test_pca])
 
         # Stage 2: XGBoost Classifier
         clf = xgb.XGBClassifier(
@@ -94,20 +104,25 @@ class KickDetector:
             eval_metric="logloss",
             random_state=42,
         )
-        clf.fit(X_hybrid, y)
+        clf.fit(X_train_hybrid, y_train)
         self.classifier = clf
 
-        preds = clf.predict(X_hybrid)
-        acc = float(accuracy_score(y, preds))
-        prec = float(precision_score(y, preds, zero_division=0))
-        rec = float(recall_score(y, preds, zero_division=0))
-        f1 = float(f1_score(y, preds, zero_division=0))
+        train_preds = clf.predict(X_train_hybrid)
+        test_preds = clf.predict(X_test_hybrid)
+        acc = float(accuracy_score(y_test, test_preds))
+        prec = float(precision_score(y_test, test_preds, zero_division=0))
+        rec = float(recall_score(y_test, test_preds, zero_division=0))
+        f1 = float(f1_score(y_test, test_preds, zero_division=0))
 
         self.metrics = {
             "accuracy": round(acc, 4),
             "precision": round(prec, 4),
             "recall": round(rec, 4),
             "f1": round(f1, 4),
+            "train_accuracy": round(float(accuracy_score(y_train, train_preds)), 4),
+            "n_train": len(X_train),
+            "n_test": len(X_test),
+            "validation_method": "stratified 80/20 holdout" if stratify is not None else "random 80/20 holdout",
             "pca_explained_variance_ratio": [round(float(v), 4) for v in self.pca.explained_variance_ratio_],
             "n_samples": len(X),
         }

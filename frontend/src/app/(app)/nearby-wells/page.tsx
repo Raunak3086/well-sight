@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { assessLocation, getActiveWellList, getWellSimilarity } from '@/lib/api';
 import type { LocationAssessment, ActiveWell, SimilarityResult } from '@/lib/types';
-import { Loader2, Search, Target, AlertTriangle, Info, MapPin, Sparkles } from 'lucide-react';
+import { Loader2, Target, AlertTriangle, Info, MapPin, Sparkles, Filter, SlidersHorizontal } from 'lucide-react';
 import { ContentLayout, PageHeader } from '@/components/layout';
 import { Card, CardHeader, CardBody } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { MetricCard } from '@/components/domain/MetricCard';
+import { StatCard } from '@/components/ui/StatCard';
 import { WellCard } from '@/components/domain/WellCard';
 import { FilterBar } from '@/components/domain/FilterBar';
 import { ActiveWellSelector } from '@/components/domain/ActiveWellSelector';
@@ -23,7 +23,12 @@ import { cn } from '@/lib/utils';
 
 const MapView = dynamic(() => import('@/components/map/MapView'), {
   ssr: false,
-  loading: () => <div className="h-full w-full flex items-center justify-center bg-section rounded-lg text-muted border border-default"><Loader2 className="h-6 w-6 animate-spin mr-2" /> Loading map...</div>
+  loading: () => (
+    <div className="h-full w-full flex items-center justify-center bg-surface-subtle rounded-xl text-muted border border-default">
+      <Loader2 className="h-6 w-6 animate-spin mr-2 text-primary" />
+      <span className="text-xs">Loading spatial map...</span>
+    </div>
+  ),
 });
 
 const FILTER_OPTIONS = [
@@ -31,7 +36,7 @@ const FILTER_OPTIONS = [
   { label: 'With Events', value: 'events' },
   { label: 'Kicks', value: 'kick' },
   { label: 'Losses', value: 'loss' },
-  { label: 'Stuck Pipe', value: 'stuck' }
+  { label: 'Stuck Pipe', value: 'stuck' },
 ];
 
 export default function NearbyWellsPage() {
@@ -84,7 +89,7 @@ export default function NearbyWellsPage() {
         well_trajectory: trajectory,
       });
       setAssessment(data);
-      setSelectedWellId(undefined); // Reset selection
+      setSelectedWellId(undefined);
 
       if (selectedReferenceWellId) {
         try {
@@ -124,36 +129,44 @@ export default function NearbyWellsPage() {
       setActiveFilters(['all']);
       return;
     }
-    
-    let newFilters = activeFilters.filter(f => f !== 'all');
+
+    let newFilters = activeFilters.filter((f) => f !== 'all');
     if (newFilters.includes(value)) {
-      newFilters = newFilters.filter(f => f !== value);
+      newFilters = newFilters.filter((f) => f !== value);
     } else {
       newFilters.push(value);
     }
-    
+
     if (newFilters.length === 0) newFilters = ['all'];
     setActiveFilters(newFilters);
   };
 
   const filteredAndSortedWells = useMemo(() => {
     if (!assessment) return [];
-    
+
     let result = [...assessment.nearby_wells];
 
     // Search
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      result = result.filter(w => w.name.toLowerCase().includes(q) || w.well_id.toLowerCase().includes(q));
+      result = result.filter(
+        (w) => w.name.toLowerCase().includes(q) || w.well_id.toLowerCase().includes(q)
+      );
     }
 
     // Filter
     if (!activeFilters.includes('all')) {
-      result = result.filter(w => {
+      result = result.filter((w) => {
         if (activeFilters.includes('events') && w.events.length > 0) return true;
-        if (activeFilters.includes('kick') && w.events.some(e => e.includes('kick') || e.includes('blowout'))) return true;
-        if (activeFilters.includes('loss') && w.events.some(e => e.includes('loss'))) return true;
-        if (activeFilters.includes('stuck') && w.events.some(e => e.includes('stuck'))) return true;
+        if (
+          activeFilters.includes('kick') &&
+          w.events.some((e) => e.includes('kick') || e.includes('blowout'))
+        )
+          return true;
+        if (activeFilters.includes('loss') && w.events.some((e) => e.includes('loss')))
+          return true;
+        if (activeFilters.includes('stuck') && w.events.some((e) => e.includes('stuck')))
+          return true;
         return false;
       });
     }
@@ -169,19 +182,16 @@ export default function NearbyWellsPage() {
     return result;
   }, [assessment, searchQuery, activeFilters, sortOption]);
 
-  const getRiskColor = (level?: string) => {
-    if (!level) return 'text-muted';
-    const l = level.toLowerCase();
-    if (l === 'high') return 'text-danger';
-    if (l === 'medium') return 'text-warning';
-    return 'text-success';
-  };
-
   return (
     <ContentLayout>
-      <PageHeader 
-        title="Nearby Wells" 
-        description="Discover and analyze offset wells in your area" 
+      <PageHeader
+        title="Nearby Wells & Spatial Exploration"
+        description="Discover offset wells, map geological hazards, and evaluate multi-pillar similarity across the Assam sector."
+        badge={
+          <Badge variant="info" size="sm" dot>
+            GIS Analysis
+          </Badge>
+        }
       />
 
       {/* Active Reference Well Selector */}
@@ -193,38 +203,56 @@ export default function NearbyWellsPage() {
         className="mb-6"
       />
 
-      {/* Location Config Bar */}
+      {/* Spatial Query Configuration Bar */}
       <Card className="mb-6">
-        <CardBody className="p-4 md:p-5">
+        <CardBody className="p-4 sm:p-5">
           <div className="flex flex-col lg:flex-row gap-4 items-end">
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4 flex-1 w-full">
+            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3.5 flex-1 w-full">
               <div>
-                <label className="block text-xs font-medium text-heading mb-1">Latitude</label>
-                <Input type="number" step="any" value={lat} onChange={(e) => setLat(Number(e.target.value))} />
+                <label className="label">Latitude</label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={lat}
+                  onChange={(e) => setLat(Number(e.target.value))}
+                />
               </div>
               <div>
-                <label className="block text-xs font-medium text-heading mb-1">Longitude</label>
-                <Input type="number" step="any" value={lon} onChange={(e) => setLon(Number(e.target.value))} />
+                <label className="label">Longitude</label>
+                <Input
+                  type="number"
+                  step="any"
+                  value={lon}
+                  onChange={(e) => setLon(Number(e.target.value))}
+                />
               </div>
               <div className="col-span-2">
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-xs font-medium text-heading">Analysis Radius</label>
-                  <span className="text-xs font-semibold text-primary">{radius} km</span>
+                  <label className="label mb-0">Analysis Radius</label>
+                  <span className="text-xs font-mono font-bold text-primary">{radius} km</span>
                 </div>
-                <div className="flex items-center h-10">
-                  <input 
-                    type="range" min="1" max="300" 
-                    className="w-full accent-primary h-2 bg-section rounded-lg appearance-none cursor-pointer" 
-                    value={radius} onChange={(e) => setRadius(Number(e.target.value))} 
+                <div className="flex items-center h-9">
+                  <input
+                    type="range"
+                    min="1"
+                    max="300"
+                    className="w-full accent-primary h-2 bg-surface-subtle border border-default rounded-lg appearance-none cursor-pointer"
+                    value={radius}
+                    onChange={(e) => setRadius(Number(e.target.value))}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-heading mb-1">Depth (m)</label>
-                <Input type="number" step="100" value={depth} onChange={(e) => setDepth(Number(e.target.value))} />
+                <label className="label">Depth (m)</label>
+                <Input
+                  type="number"
+                  step="100"
+                  value={depth}
+                  onChange={(e) => setDepth(Number(e.target.value))}
+                />
               </div>
               <div>
-                <label className="block text-xs font-medium text-heading mb-1">Formation</label>
+                <label className="label">Formation</label>
                 <Select value={formation} onChange={(e) => setFormation(e.target.value)}>
                   <option value="sandstone">Sandstone</option>
                   <option value="shale">Shale</option>
@@ -234,7 +262,7 @@ export default function NearbyWellsPage() {
                 </Select>
               </div>
               <div className="md:col-span-2 xl:col-span-1">
-                <label className="block text-xs font-medium text-heading mb-1">Trajectory</label>
+                <label className="label">Trajectory</label>
                 <Select value={trajectory} onChange={(e) => setTrajectory(e.target.value)}>
                   <option value="vertical">Vertical</option>
                   <option value="directional">Directional</option>
@@ -243,14 +271,16 @@ export default function NearbyWellsPage() {
                 </Select>
               </div>
             </div>
-            <div className="w-full lg:w-auto">
-              <Button 
-                variant="primary" 
-                className="w-full h-10 whitespace-nowrap"
+            <div className="w-full lg:w-auto shrink-0">
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full lg:w-auto h-9 whitespace-nowrap shadow-xs"
                 onClick={handleAnalyze}
                 disabled={isLoading}
+                isLoading={isLoading}
+                leftIcon={<Target className="w-4 h-4" />}
               >
-                {isLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Target className="h-4 w-4 mr-2" />}
                 Analyze Location
               </Button>
             </div>
@@ -259,63 +289,79 @@ export default function NearbyWellsPage() {
       </Card>
 
       {error ? (
-        <ErrorState title="Analysis Failed" message={error} onRetry={handleAnalyze} />
+        <ErrorState
+          title="Analysis Failed"
+          message={error}
+          onRetry={handleAnalyze}
+        />
       ) : (
         <>
-          {/* Risk Summary Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-            <MetricCard
-              title="Risk Level"
-              value={isLoading ? '-' : (assessment?.risk_prediction.risk_category || 'N/A')}
-              icon={<AlertTriangle className="h-5 w-5 text-muted" />}
+          {/* Risk Summary Row with StatCards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <StatCard
+              title="Corridor Risk Level"
+              value={isLoading ? '-' : assessment?.risk_prediction.risk_category || 'N/A'}
+              icon={<AlertTriangle className="h-5 w-5 text-amber-500" />}
+              subtitle="Heuristic and ML synthesis"
             />
-            <MetricCard
+            <StatCard
               title="Predicted NPT"
-              value={isLoading ? '-' : (assessment?.risk_prediction.predicted_npt_hours ? `${Math.round(assessment.risk_prediction.predicted_npt_hours)} hrs` : '0 hrs')}
-              icon={<Info className="h-5 w-5 text-muted" />}
+              value={
+                isLoading
+                  ? '-'
+                  : assessment?.risk_prediction.predicted_npt_hours
+                  ? `${Math.round(assessment.risk_prediction.predicted_npt_hours)} hrs`
+                  : '0 hrs'
+              }
+              icon={<Info className="h-5 w-5 text-blue-500" />}
+              subtitle="Downhole non-productive estimate"
             />
-            <MetricCard
+            <StatCard
               title="Offset Wells Found"
-              value={isLoading ? '-' : (assessment?.nearby_wells.length.toString() || '0')}
-              icon={<MapPin className="h-5 w-5 text-muted" />}
+              value={isLoading ? '-' : assessment?.nearby_wells.length.toString() || '0'}
+              icon={<MapPin className="h-5 w-5 text-emerald-500" />}
+              subtitle={`Within ${radius} km search boundary`}
             />
           </div>
 
-          {/* Map + Well List */}
-          <div className="flex flex-col lg:flex-row gap-6 mb-6 h-auto lg:h-[600px]">
+          {/* Interactive Split View: Map + Filterable List */}
+          <div className="flex flex-col lg:flex-row gap-6 mb-6 h-auto lg:h-[620px]">
             {/* Map (55%) */}
-            <Card className="w-full lg:w-[55%] h-[400px] lg:h-full flex flex-col">
-              <div className="flex-1 p-2">
+            <Card className="w-full lg:w-[55%] h-[400px] lg:h-full flex flex-col overflow-hidden">
+              <div className="flex-1 p-2 bg-surface-subtle/30">
                 {isLoading ? (
                   <Skeleton className="w-full h-full rounded-xl" />
                 ) : assessment ? (
-                  <MapView 
-                    center={[lat, lon]} 
-                    wells={assessment.nearby_wells} 
-                    radius={radius} 
+                  <MapView
+                    center={[lat, lon]}
+                    wells={assessment.nearby_wells}
+                    radius={radius}
                     onWellClick={setSelectedWellId}
                     selectedWellId={selectedWellId}
                   />
                 ) : (
-                  <EmptyState title="No Data" description="Run analysis to see nearby wells on the map." />
+                  <EmptyState
+                    title="No Map Data"
+                    description="Run location analysis to inspect offset wells on the geospatial map."
+                  />
                 )}
               </div>
             </Card>
 
-            {/* List (45%) */}
-            <Card className="w-full lg:w-[45%] h-[500px] lg:h-full flex flex-col">
-              <CardHeader className="pb-3">
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between border-b border-slate-700/60 pb-2">
-                    <div className="flex gap-2">
+            {/* List & Similarity Panel (45%) */}
+            <Card className="w-full lg:w-[45%] h-[500px] lg:h-full flex flex-col overflow-hidden">
+              <CardHeader className="pb-3 border-b border-default bg-surface-subtle/20">
+                <div className="flex flex-col gap-3 w-full">
+                  <div className="flex items-center justify-between border-b border-default pb-2">
+                    <div className="flex gap-1.5 p-1 bg-surface-subtle border border-default rounded-xl">
                       <button
                         type="button"
                         onClick={() => setActiveTab('standard')}
                         className={cn(
-                          'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                          'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none',
                           activeTab === 'standard'
-                            ? 'bg-slate-700 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-white'
+                            ? 'bg-surface text-heading shadow-xs border border-default'
+                            : 'text-muted hover:text-heading'
                         )}
                       >
                         Offset Wells ({filteredAndSortedWells.length})
@@ -324,13 +370,13 @@ export default function NearbyWellsPage() {
                         type="button"
                         onClick={() => setActiveTab('similarity')}
                         className={cn(
-                          'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                          'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none',
                           activeTab === 'similarity'
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-white'
+                            ? 'bg-primary text-primary-foreground shadow-xs'
+                            : 'text-muted hover:text-heading'
                         )}
                       >
-                        <Sparkles className="w-3 h-3 text-amber-300" />
+                        <Sparkles className="w-3 h-3" />
                         6-Pillar Similarity ({similarityResults.length})
                       </button>
                     </div>
@@ -339,38 +385,41 @@ export default function NearbyWellsPage() {
                   {activeTab === 'standard' ? (
                     <>
                       <div className="flex items-center gap-2">
-                        <SearchInput 
-                          placeholder="Search wells by name..." 
+                        <SearchInput
+                          placeholder="Search wells by name or ID..."
                           onSearch={setSearchQuery}
                           className="flex-1"
                         />
-                        <Select 
-                          className="w-40" 
-                          value={sortOption} 
+                        <Select
+                          className="w-36 text-xs"
+                          value={sortOption}
                           onChange={(e) => setSortOption(e.target.value)}
                         >
-                          <option value="nearest">Nearest First</option>
+                          <option value="nearest">Nearest</option>
                           <option value="events">Most Events</option>
                           <option value="deepest">Deepest</option>
                         </Select>
                       </div>
-                      <FilterBar 
+                      <FilterBar
                         filters={FILTER_OPTIONS}
                         activeFilters={activeFilters}
                         onToggle={handleFilterToggle}
                       />
                     </>
                   ) : (
-                    <div className="text-xs text-slate-400">
+                    <div className="text-[11px] text-muted leading-relaxed">
                       Multi-dimensional similarity ranked across Geo (30%), Formation (20%), Depth (15%), Trajectory (15%), Logs (10%), and Risk (10%).
                     </div>
                   )}
                 </div>
               </CardHeader>
-              <CardBody className="flex-1 overflow-y-auto p-4 pt-0 space-y-3 scrollbar-hide">
+
+              <CardBody className="flex-1 overflow-y-auto p-4 pt-3 space-y-3">
                 {activeTab === 'similarity' ? (
                   isLoading ? (
-                    Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)
+                    Array.from({ length: 3 }).map((_, i) => (
+                      <Skeleton key={i} className="h-28 w-full rounded-xl" />
+                    ))
                   ) : similarityResults.length > 0 ? (
                     similarityResults.map((sim) => (
                       <SimilarityBreakdownCard
@@ -382,47 +431,71 @@ export default function NearbyWellsPage() {
                     ))
                   ) : (
                     <EmptyState
-                      title="No Similarity Data"
-                      description={selectedReferenceWellId ? "No offset wells found within radius to calculate similarity." : "Select an active reference well above to calculate multi-pillar similarity ranking."}
+                      title="No Similarity Ranking"
+                      description={
+                        selectedReferenceWellId
+                          ? 'No offset wells found within radius to calculate similarity metrics.'
+                          : 'Select an active reference well above to generate a 6-pillar similarity ranking.'
+                      }
                     />
                   )
                 ) : isLoading ? (
-                  Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)
+                  Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-24 w-full rounded-xl" />
+                  ))
                 ) : filteredAndSortedWells.length > 0 ? (
                   filteredAndSortedWells.map((well) => (
-                    <WellCard 
-                      key={well.well_id} 
-                      well={well} 
+                    <WellCard
+                      key={well.well_id}
+                      well={well}
                       isSelected={selectedWellId === well.well_id}
                       onClick={() => setSelectedWellId(well.well_id)}
                     />
                   ))
                 ) : (
-                  <EmptyState 
-                    title="No Wells Found" 
-                    description="Try adjusting your filters or increasing the analysis radius." 
+                  <EmptyState
+                    title="No Wells Found"
+                    description="Try adjusting your filter pills or expanding the analysis radius."
                   />
                 )}
               </CardBody>
             </Card>
           </div>
 
-          {/* Risk Factors */}
+          {/* Geological Risk Factors */}
           <Card>
-            <CardHeader title="Key Risk Factors" />
-            <CardBody>
+            <CardHeader
+              title="Key Risk Factors"
+              subtitle="Downhole hazard conditions identified in the offset database"
+            />
+            <CardBody className="p-5">
               {isLoading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <Skeleton key={i} className="h-24 rounded-xl" />
+                  ))}
                 </div>
               ) : assessment?.risk_factors && assessment.risk_factors.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {assessment.risk_factors.map((factor, idx) => (
-                    <div key={idx} className="p-4 border border-default rounded-xl bg-section hover:shadow-sm transition-shadow">
-                      <div className="flex justify-between items-start mb-2">
-                        <h4 className="font-semibold text-heading text-sm">{factor.factor}</h4>
-                        <Badge 
-                          variant={factor.severity === 'critical' ? 'danger' : factor.severity === 'high' ? 'danger' : factor.severity === 'medium' ? 'warning' : 'success'}
+                    <div
+                      key={idx}
+                      className="p-4 border border-default rounded-xl bg-surface-subtle/50 hover:shadow-xs hover:border-primary/30 transition-all"
+                    >
+                      <div className="flex justify-between items-start mb-2 gap-2">
+                        <h4 className="font-semibold text-heading text-xs sm:text-sm">
+                          {factor.factor}
+                        </h4>
+                        <Badge
+                          variant={
+                            factor.severity === 'critical'
+                              ? 'critical'
+                              : factor.severity === 'high'
+                              ? 'high'
+                              : factor.severity === 'medium'
+                              ? 'medium'
+                              : 'low'
+                          }
                           className="capitalize text-[10px]"
                         >
                           {factor.severity}
@@ -433,7 +506,10 @@ export default function NearbyWellsPage() {
                   ))}
                 </div>
               ) : (
-                <EmptyState title="No Risk Factors" description="No significant risk factors identified for this location." />
+                <EmptyState
+                  title="No Specific Risk Factors"
+                  description="No historical anomalies or high-severity drilling risks identified in this area."
+                />
               )}
             </CardBody>
           </Card>

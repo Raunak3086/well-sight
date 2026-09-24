@@ -15,7 +15,7 @@ export interface GaugeCardProps {
 export function GaugeCard({ title, value, unit, min, max, warnLevel, criticalLevel }: GaugeCardProps) {
   let colorClass = 'bg-primary';
   if (value >= criticalLevel) {
-    colorClass = 'bg-red-500';
+    colorClass = 'bg-danger-500';
   } else if (value >= warnLevel) {
     colorClass = 'bg-amber-500';
   }
@@ -23,22 +23,22 @@ export function GaugeCard({ title, value, unit, min, max, warnLevel, criticalLev
   const percentage = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
 
   return (
-    <Card>
-      <CardBody className="p-5 flex flex-col gap-2">
-        <div className="text-muted text-sm font-medium uppercase tracking-wider">{title}</div>
-        <div className="flex items-baseline gap-1">
-          <span className="text-2xl font-bold text-heading">{value.toFixed(1)}</span>
-          <span className="text-muted text-sm font-medium">{unit}</span>
+    <Card className="hover:border-primary/30 transition-colors">
+      <CardBody className="p-4 flex flex-col gap-1.5">
+        <div className="text-muted text-xs font-semibold uppercase tracking-wider">{title}</div>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-2xl font-black text-foreground font-mono">{value.toFixed(1)}</span>
+          <span className="text-muted text-xs font-medium">{unit}</span>
         </div>
-        <div className="w-full bg-slate-100 rounded-full h-2.5 mt-2">
+        <div className="w-full bg-surface-secondary rounded-full h-2 mt-2 overflow-hidden border border-border">
           <div
-            className={cn("h-2.5 rounded-full transition-all duration-300", colorClass)}
+            className={cn("h-full rounded-full transition-all duration-300", colorClass)}
             style={{ width: `${percentage}%` }}
           />
         </div>
-        <div className="flex justify-between mt-1">
-          <span className="text-xs text-muted">{min}</span>
-          <span className="text-xs text-muted">{max}</span>
+        <div className="flex justify-between mt-1 text-[11px] font-mono text-muted">
+          <span>{min}</span>
+          <span>{max}</span>
         </div>
       </CardBody>
     </Card>
