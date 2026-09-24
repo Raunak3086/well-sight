@@ -1,0 +1,1178 @@
+NWIS / eRTMAC FRONTEND PAGE CONTEXT
+===================================
+
+Purpose
+-------
+This file is a content and interaction inventory of the frontend. It describes
+what each page is supposed to communicate, what the operator can see, what the
+operator can do, and which data flow supports each surface. It is written as a
+handoff/context document for a future visual redesign. It is not a request to
+change backend contracts, database schemas, or route names.
+
+Current product identity
+------------------------
+Product name: NWIS / eRTMAC intelligence
+Product domain: drilling operations, offset-well intelligence, hazard
+forecasting, GraphRAG evidence retrieval, and pre-drill decision support.
+Primary working geography: Assam Basin / OIL India corridor.
+Primary users: drilling engineers, operations supervisors, geologists,
+data/knowledge analysts, and administrators.
+Primary job to be done: turn historical offset-well records and live drilling
+signals into a clear, traceable operational decision before the next drilling
+window.
+
+The product is not a generic analytics dashboard. Every important screen needs
+to answer three questions:
+
+1. What is happening now or what is predicted ahead?
+2. Why does the system believe that?
+3. What should the engineer inspect, compare, mitigate, or export next?
+
+
+GLOBAL APP SHELL
+================
+
+Authenticated layout
+--------------------
+All operational pages run inside the authenticated app shell. The shell has:
+
+- A persistent dark navigation rail on desktop.
+- A collapsible desktop sidebar with expanded and compact states.
+- A mobile drawer opened from the topbar menu button.
+- A sticky topbar above the page content.
+- A centered responsive content canvas with page-level scrolling.
+- Light, dark, and system theme choices.
+- Global focus-visible styling and semantic color tokens.
+
+Sidebar navigation groups
+-------------------------
+OPERATIONS
+
+- Dashboard: /dashboard
+- Nearby Wells: /nearby-wells
+- Correlation: /correlation
+- Real-Time: /realtime, marked Live
+
+INTELLIGENCE AND TOOLS
+
+- Ask NWIS: /chat, marked RAG
+- Knowledge Base: /knowledge
+- Reports: /reports
+- Ingest Docs: /ingest
+
+ADMINISTRATION
+
+- Users & Access: /users, visible to administrators.
+
+Sidebar behavior
+----------------
+- Every item has an icon, label, active state, and hover state.
+- The Real-Time and Ask NWIS items carry small status/product badges.
+- The footer shows a small STREAM ONLINE indicator and the collapse control.
+- The collapsed rail keeps icons visible and hides labels.
+- The mobile drawer has a close control and closes when navigation changes.
+- The sidebar should feel like an operations console, not a marketing site.
+
+Topbar content
+--------------
+Left side:
+
+- Mobile menu trigger.
+- eRTMAC breadcrumb prefix on larger screens.
+- Current route name, such as Operations Dashboard, Nearby Wells, Reports,
+  or Well Dossier.
+
+Center:
+
+- Search / command-palette trigger reading “Search or jump to...”.
+- Keyboard hint “Ctrl K”.
+- The trigger dispatches the global command-palette event.
+
+Right side:
+
+- OIL Stream Live connectivity badge on wide screens.
+- Theme menu: Light, Dark, System.
+- Notification bell with the active alert count.
+- Alert popover with severity badges and dismiss actions.
+- User avatar and user menu.
+- Logout action.
+
+Global alert behavior
+---------------------
+- Active alerts are fetched from the alert API when the shell mounts.
+- The shell refreshes the alert list periodically.
+- Alert dismissal removes the item from the popover and updates the count.
+- Dismissal also shows a toast confirmation.
+- Outside clicks close notification, theme, and user menus.
+
+Global visual language currently represented in code
+----------------------------------------------------
+- Main page background: very light cool gray in light mode, deep navy-black in
+  dark mode.
+- Surfaces: white or elevated blue-black panels with thin borders.
+- Primary action: blue.
+- Operational accent: teal.
+- Warning: amber.
+- High/critical danger: red or rose.
+- Supporting type: Inter / Manrope style display text and JetBrains Mono for
+  identifiers, depths, coordinates, and telemetry.
+- Cards have rounded corners, subtle borders, small shadows, and compact
+  information density.
+- The design relies heavily on panels, stat cards, tables, badges, progress
+  bars, maps, charts, timelines, and modal dialogs.
+
+Cross-page content rules
+------------------------
+- Well IDs should look technical and monospaced.
+- Depths are shown in meters unless a component explicitly says otherwise.
+- Risk should always show both a category and a numeric or evidence-backed
+  explanation where data exists.
+- A blank chart area must be replaced by a clear loading, empty, or unavailable
+  state. Never leave a large white card with no explanation.
+- Historical events should expose event type, depth, source well, description,
+  and remedial action when available.
+- The operator should be able to navigate from a signal to its evidence.
+
+
+PAGE 00: ROOT ROUTE
+===================
+
+Route: /
+Behavior:
+
+- The root route immediately redirects to /dashboard.
+- It has no independent content, dashboard widgets, or separate landing state.
+
+
+PAGE 01: LOGIN
+==============
+
+Route: /login
+Audience: unauthenticated operator.
+Goal: authenticate quickly and communicate which environment the user is
+entering.
+
+Content and layout
+------------------
+- Branded NWIS / eRTMAC sign-in surface.
+- Heading: “Sign in to Console”.
+- Username input with the hint/placeholder for admin, engineer, or analyst.
+- Password input with show/hide password button.
+- Primary submit button with loading state.
+- Authentication error alert for invalid credentials or API failures.
+- Demo credential shortcuts for three roles:
+  - Admin badge and admin123 password.
+  - Ops badge and drill2024 password.
+  - Read badge and data2024 password.
+- Footer text identifies Oil India Limited, eRTMAC Real-Time Decision Support,
+  Assam Basin Intelligence Corridor, and system build v2.6.0.
+
+Interactions
+------------
+- Submit calls the auth login endpoint.
+- Successful login stores the token and routes to /dashboard.
+- Demo credential buttons populate the username and password fields.
+- Password visibility toggles without changing the field value.
+- Error alerts can be dismissed.
+
+Required states
+---------------
+- Empty username/password.
+- Submitting/loading.
+- Invalid credentials.
+- API/network failure.
+- Successful redirect.
+
+
+PAGE 02: OPERATIONS DASHBOARD
+=============================
+
+Route: /dashboard
+Audience: drilling engineer or operations supervisor.
+Goal: provide the fastest possible answer to “what needs attention around the
+current target well?”
+
+Page introduction
+-----------------
+Eyebrow / product context: live corridor intelligence.
+Primary heading: “Ahead-of-Bit Operations Command”.
+Description: unified real-time intelligence combining offset-well history,
+downhole hazard envelopes, and decision guidance across the Assam Basin.
+Supporting live status: “OIL Telemetry Stream Live”.
+
+Primary actions
+---------------
+- Open the nearby-wells spatial explorer.
+- Generate or open the pre-drill report studio.
+- Follow the live operations/realtime view when attention alerts exist.
+- Browse verifiable lessons learned from the primary hazard card.
+
+Top metrics
+-----------
+1. Offset Wells in Corridor
+   - Number of nearby/offset wells in the default scope.
+   - Radius context.
+
+2. Active Attention Alerts
+   - Current alert count.
+   - “Requires operational decision” when alerts exist.
+   - “Nominal envelope” when the queue is empty.
+
+3. Ahead-of-Bit Risk Level
+   - Risk category and high-risk probability.
+   - Category is expected to be Low, Medium, or High.
+
+4. Predicted Downhole NPT
+   - Predicted non-productive time in hours.
+   - Corridor baseline / average offset NPT for comparison.
+
+Primary hazard and decision signal
+----------------------------------
+- A highlighted card identifies the highest-weighted hazard factor extracted
+  from offset drilling records.
+- It should show hazard name, severity, concise evidence, and the recommended
+  operational interpretation.
+- The card links to the knowledge repository for source-backed lessons.
+
+Spatial distribution panel
+--------------------------
+Title: “Assam Basin Spatial Distribution”.
+Content:
+
+- Geospatial distribution of offset wells.
+- Risk clusters around the target coordinate.
+- Map legend / marker meaning.
+- Target position and radius envelope.
+- Open GIS Map action to /nearby-wells.
+
+Hazard distribution panel
+-------------------------
+Title: “Corridor Hazard Distribution”.
+Content:
+
+- Aggregate occurrences of historical downhole incidents in the current
+  quadrant.
+- Risk categories represented as chart segments or bars.
+- Link to /correlation for the well-by-well and formation-by-formation view.
+
+Nearest / representative well panel
+------------------------------------
+- A representative nearby well can be selected or opened.
+- Link target is /nearby-wells/[wellId].
+- The card should reveal why that well is relevant: distance, depth, event
+  density, formation overlap, and similarity where available.
+
+Operational attention queue
+---------------------------
+Title: “Live Operational Attention Queue”.
+Content:
+
+- Active engineering alerts.
+- Downhole telemetry boundary violations.
+- Alert severity, depth, event type, description, and dismiss action.
+- Open Live Simulator action to /realtime.
+
+No-alert state
+--------------
+Title: “All Clear — Nominal Drilling Window”.
+Description communicates that real-time parameters, flow balance, and offset
+proximity rules are inside nominal thresholds.
+
+Ahead-of-bit corridor
+---------------------
+Title: “Ahead-of-Bit 100m Hazard Corridor”.
+Content:
+
+- Current bit depth and target formation.
+- Corridor risk percentage.
+- Clustered events ahead of the bit.
+- Event type: kick, stuck pipe, loss circulation, or other hazard.
+- Start/end depth and distance ahead.
+- Representative incident description.
+- Remedial action when recorded.
+- Source/offset well count.
+- Formation and formation-match status.
+- Expandable evidence traceability.
+- Clustered versus raw event view.
+
+Dashboard data dependencies
+---------------------------
+- assessLocation for corridor assessment, risk, offset wells, factors, and NPT.
+- getActiveAlerts for the attention queue.
+- getAheadOfBitCorridor for the sequenced ahead-of-bit forecast.
+- dismissAlert for alert actions.
+
+Dashboard failure and loading states
+------------------------------------
+- Full-page or hero-level loading while assessment data is fetched.
+- “Corridor Intelligence Offline” when the core assessment cannot load.
+- Empty alert queue state.
+- Empty corridor state when the stream has no forecast.
+- Partial content should remain usable when only one secondary endpoint fails.
+
+
+PAGE 03: NEARBY WELLS / SPATIAL EXPLORER
+========================================
+
+Route: /nearby-wells
+Audience: geologist, drilling engineer, or planner.
+Goal: define a target envelope, inspect nearby wells on a map, filter offsets,
+and rank technically similar reference wells.
+
+Page introduction
+-----------------
+Title: “Nearby Wells & Spatial Exploration”.
+Description: discover offset wells, map geological hazards, and evaluate
+multi-pillar similarity across the Assam sector.
+Status badge: GIS Analysis Live.
+Cross-links: Correlation and Reports.
+
+Reference well selector
+-----------------------
+- Select an existing active well.
+- Display well name/ID, basin, field, coordinate, and total depth.
+- Selecting a well can populate the target coordinates, depth, and trajectory.
+- The reference well is used to calculate six-pillar similarity.
+
+Spatial query controls
+----------------------
+- Latitude.
+- Longitude.
+- Analysis radius in kilometers, including a range slider.
+- Target depth in meters.
+- Formation selector: sandstone, shale, limestone, carbonate, dolomite.
+- Trajectory selector: vertical, directional, horizontal, ERD.
+- Analyze Location button.
+
+Summary metrics
+---------------
+1. Corridor Risk Posture / risk category.
+2. Predicted Non-Productive Time / hours and offset average.
+3. Offset Wells Located / count inside the radius envelope.
+
+Map surface
+-----------
+- Interactive Leaflet map.
+- Centered on target latitude/longitude.
+- Nearby well markers colored by event/risk posture.
+- Radius boundary.
+- Selected well marker emphasis.
+- Marker popup with name/ID, coordinates, distance, depth, events, and View
+  Details action.
+- Clicking a marker selects the corresponding list item.
+
+Offset list surface
+-------------------
+Standard tab content:
+
+- Search by well name or well ID.
+- Sort options: nearest first, most events, deepest first.
+- Filter pills: all, with events, kicks, losses, stuck pipe.
+- Well cards show name/ID, distance, TD, event count, and event markers.
+- Selecting a card highlights it on the map.
+
+Similarity tab content
+----------------------
+- Six-pillar ranking against the selected reference well.
+- Pillars: geographic, formation, depth, trajectory, logs, and risk.
+- Composite similarity score.
+- Distance, well name, depth, basin/field when available.
+- Expandable or detailed pillar score context.
+- Empty state explains that a reference well is required.
+
+Geological risk factors
+-----------------------
+Title: “Corridor Geological Risk Factors”.
+Each factor includes:
+
+- Factor name.
+- Severity: critical, high, medium, or low.
+- Plain-language detail.
+- Relationship to offset history, formation, or depth.
+
+Data dependencies
+-----------------
+- assessLocation.
+- getActiveWellList.
+- getWellSimilarity when a reference well is selected.
+- MapView / Leaflet.
+
+Important states
+----------------
+- Initial loading of active wells and location assessment.
+- Map engine loading.
+- Assessment error with retry.
+- No map data before analysis.
+- No wells found after filters.
+- No similarity ranking without a reference well or candidates.
+
+
+PAGE 04: WELL DOSSIER / WELL DETAIL
+===================================
+
+Route: /nearby-wells/[wellId]
+Audience: engineer or analyst investigating one historical well.
+Goal: provide a complete evidence dossier for one well rather than a quick
+summary card.
+
+Page header
+-----------
+Title: “Well Dossier”.
+Description: offset well technical log and stratigraphy intelligence.
+Controls: back to nearby wells, refresh/reload, and primary well actions.
+
+Identity block
+--------------
+- Well name and well ID.
+- Basin / field.
+- Latitude and longitude.
+- Well status when available.
+- Total measured depth.
+- Trajectory.
+- Target or penetrated formations.
+
+Summary metrics
+---------------
+- Total Measured Depth / target horizon penetration.
+- Recorded Events / downhole incidents logged.
+- Total NPT Incurred.
+- Formations Penetrated / stratigraphic intervals.
+
+Detail tabs
+-----------
+1. Overview & Casing
+   - General well properties.
+   - Casing program and shoe depths.
+   - Empty state when casing records are absent.
+
+2. Stratigraphy
+   - Geological formation intervals.
+   - Formation name, top/base depth, lithology, and confidence or source.
+   - Empty state when formation data is absent.
+
+3. Well Logs
+   - Wireline log records or curves.
+   - Log count and available depth coverage.
+   - Empty state when no digital curves are registered.
+
+4. Drilling Parameters
+   - Historical drilling mechanics.
+   - High-resolution sensor records from the original drilling campaign.
+   - Metric selector / visual trend when available.
+   - Empty state when continuous mechanics are unavailable.
+
+5. Events Timeline
+   - Chronological or depth-ordered event records.
+   - Event type badge, depth, description, severity, and remedial action.
+
+6. Lessons Learned
+   - Knowledge repository records for this well.
+   - Mitigations, operational lessons, source documents, and applicable
+     formations/depths.
+   - Empty state when no structured lessons are logged.
+
+Data dependencies
+-----------------
+- getWellById.
+- browseKnowledge with well_id.
+- getWellLogs.
+- getWellDrillingParameters.
+
+
+PAGE 05: ENHANCED WELL CORRELATION
+==================================
+
+Route: /correlation
+Audience: geologist and drilling engineer comparing multiple offsets.
+Goal: align wells by depth and formation, compare drilling mechanics, and
+locate risk horizons.
+
+Page introduction
+-----------------
+Title: “Enhanced Well Correlation”.
+Description: multi-well stratigraphic cross-section, depth-matched drilling
+mechanics, and formation risk matrix.
+
+Correlation scope controls
+--------------------------
+- Latitude.
+- Longitude.
+- Radius in kilometers.
+- Load Correlation action.
+- Query error alert and retry path.
+
+Summary metrics
+---------------
+- Correlated Wells.
+- Max Penetration / true vertical depth.
+- Offset Incidents.
+- Risk Horizons / mapped geological units.
+
+Correlation tabs
+----------------
+1. Stratigraphy
+   - Cross-section stratigraphic correlation.
+   - True vertical depth alignment.
+   - Formation lithology columns.
+   - Casing setting depths.
+   - Lithology legend.
+   - Expandable well/formation rows.
+
+2. Drilling Parameters
+   - Selectable metric such as ROP, WOB, RPM, torque, mud weight, standpipe
+     pressure, or flow rate.
+   - Multi-well depth-matched line chart.
+   - Well legend and hover/readout context.
+
+3. Formation Risks
+   - Formation risk matrix.
+   - Formation name, lithology, event count, risk level, and explanatory
+     details.
+   - Expandable formation rows.
+
+4. Comparison / Technical Ledger
+   - Offset well technical comparison.
+   - Casing design, total vertical depth, and hazard frequency.
+   - Table-style side-by-side review.
+
+Data dependencies
+-----------------
+- getWellCorrelation.
+- getCorrelationDrillingParameters.
+- getFormationRisks.
+
+
+PAGE 06: REAL-TIME DRILLING INTELLIGENCE
+========================================
+
+Route: /realtime
+Audience: operations team monitoring a live or replayed stream.
+Goal: monitor telemetry, detect predictive hazards, inspect explainability, and
+trigger a mitigation decision while drilling is in progress.
+
+Page introduction
+-----------------
+Title: “Real-Time Drilling Intelligence”.
+Description: streaming telemetry, predictive hazards, explainable risk, and
+ahead-of-bit forecasting.
+
+Stream controls
+---------------
+- Well ID, default example WL-442.
+- Target depth.
+- Dataset mode: synthetic or Volve.
+- Start simulator / rig feed.
+- Stop or disconnect.
+- Replay start.
+- Replay status polling.
+- Play/pause replay.
+- Replay speed selector.
+- Depth seek input.
+- Refresh / reconnect behavior.
+
+Connection banner
+-----------------
+- IDLE / connecting / connected / error status.
+- Fixture-data indicator when the live source is synthetic or fallback data.
+- Start error alert for unavailable rig or stream connection.
+- Standby copy: ready to initiate rig feed or historical replay.
+
+Real-time tabs
+--------------
+1. Telemetry & Rig Dynamics
+   Gauge cards for:
+   - ROP.
+   - WOB.
+   - RPM.
+   - Torque.
+   - Mud weight.
+   - Flow rate.
+   Also includes drilling progress chart with measured depth vs time.
+
+2. Specialized Hazards & Risk
+   - Active alerts.
+   - Loss-circulation prediction.
+   - Kick prediction.
+   - Stuck-pipe risk.
+   - Anomaly score.
+   - Risk summary and severity bars.
+
+3. Ahead-of-Bit & Pressure Window
+   - Ahead-of-bit corridor.
+   - Pressure prediction.
+   - Pressure profile by depth.
+   - ECD / current pressure context.
+   - Formation and depth horizon context.
+
+4. Mitigation & Advisory
+   - Recommendation panel.
+   - Historical supporting wells.
+   - Suggested operational actions.
+   - Escalation or approval requirements.
+
+Footer telemetry strip
+----------------------
+- Current depth.
+- ECD.
+- Return temperature.
+- Formation.
+- System status.
+
+Data dependencies
+-----------------
+- WebSocket with reconnect behavior.
+- startSimulator / stopSimulator.
+- startReplay, replaySeek, replayPause, replayResume, replaySpeed.
+- getReplayStatus.
+- predictLostCirculation.
+- predictKick.
+- getStuckPipeRisk.
+- predictPressure.
+- getWellPressureProfile.
+- evaluateRisk.
+- evaluateDepthCorridor.
+
+Required states
+---------------
+- No active telemetry stream.
+- Connecting.
+- Connected and updating.
+- Replay paused.
+- Replay complete.
+- Reconnect failure.
+- Partial prediction failures where telemetry should remain visible.
+
+
+PAGE 07: ASK NWIS / GRAPHRAG ASSISTANT
+======================================
+
+Route: /chat
+Audience: engineer or analyst asking an evidence-backed question.
+Goal: ask natural-language drilling questions and keep the source trail visible
+beside the answer.
+
+Page introduction
+-----------------
+Title: “GraphRAG Drilling Intelligence Assistant”.
+Description: query historical offset well events, formation geomechanics, and
+engineering mitigations using natural language backed by verifiable graph
+evidence.
+Context badge: Target Corridor: Assam Basin.
+Primary action: open Knowledge Base.
+
+Conversation area
+-----------------
+Title: “Intelligence Thread”.
+Subtitle: citations and evidence nodes are verified against the Assam offset
+database.
+
+Empty conversation state
+------------------------
+- Explain what the assistant can answer.
+- Prompt starters for events, formations, wellbores, and mud-weight
+  recommendations.
+- Starter prompts submit directly into the thread.
+
+Message behavior
+----------------
+- User messages align as user messages.
+- Assistant responses show NWIS Assistant identity.
+- Responses may include source labels and excerpts.
+- LLM explanation state may be marked as explained.
+- Loading copy: “Traversing knowledge graph & retrieving offset records...”.
+- Clear conversation action resets the thread.
+
+Composer
+--------
+- Multi-line text input.
+- Placeholder asks about events, formations, wellbores, or mud weight.
+- Enter sends.
+- Shift+Enter creates a new line.
+- Send button disabled when input is empty or a request is running.
+- Add Spatial Scope toggle.
+
+Spatial scope panel
+-------------------
+Title: “Corridor Scope Constraints”.
+Subtitle: filter graph retrieval by coordinates and radius.
+Inputs:
+
+- Latitude.
+- Longitude.
+- Radius.
+
+Evidence panel
+--------------
+Title: “Evidence Behind Answer”.
+Subtitle: verifiable excerpts from drilling logs and completion reports.
+Each excerpt should expose:
+
+- Source file or source label.
+- Well ID when available.
+- Source type.
+- Page list when available.
+- Exact supporting text.
+- Similarity/retrieval context when available.
+
+Empty state: “No Evidence Excerpts” with explanation that citations appear after
+submitting a query.
+
+Data dependency
+---------------
+- chatQuery.
+
+
+PAGE 08: KNOWLEDGE REPOSITORY
+=============================
+
+Route: /knowledge
+Audience: analyst, engineer, or planner retrieving historical lessons.
+Goal: search structured drilling incidents and turn past events into actionable
+mitigation context.
+
+Page introduction
+-----------------
+Title: “Knowledge Repository & Lessons Learned”.
+Description: verifiable historical drilling incident catalog, NPT statistics,
+and field-tested engineering mitigations.
+
+Summary metrics
+---------------
+- Archived Records / indexed drilling incidents.
+- Incident Types / distinct hazard classes.
+- Mapped Formations / regional stratigraphy.
+- Total NPT Loss / current filtered query.
+
+Faceted filters
+---------------
+- Well ID search, placeholder example WL-442.
+- Event type selector.
+- Formation selector.
+- Search / apply action.
+- Reset filters action.
+
+Records list
+------------
+Title: “Historical Records (count)”.
+Subtitle: field experiences, DDR logs, and geomechanical actions.
+Each record may include:
+
+- Well ID.
+- Event type.
+- Event description.
+- Event depth.
+- NPT hours.
+- Severity or risk indicator.
+- Mitigation and operational lessons.
+- Formations involved.
+- Supporting evidence / source metadata.
+
+States
+------
+- Repository loading.
+- Repository unavailable with retry.
+- No historical records found after filters.
+- Filtered result set with total count.
+
+Data dependencies
+-----------------
+- browseKnowledge.
+- getEventTypes.
+- getFormations.
+
+
+PAGE 09: PRE-DRILL REPORT STUDIO
+===============================
+
+Route: /reports
+Audience: drilling engineer preparing a technical pre-drill decision brief.
+Goal: define an assessment envelope, preview the evidence, and generate a
+field-ready PDF engineering brief.
+
+Page introduction
+-----------------
+Title: “Pre-Drill Risk Report Studio”.
+Description: transform offset-well data, geological top predictions, downhole
+hazards, and pore-pressure windows into a field-ready technical brief.
+Version context: PDF Engineering Brief v2.6.
+
+Top summary metrics
+-------------------
+- Offset Wells in Scope.
+- Corridor Risk Posture.
+- Geological Confidence.
+- Brief Structure / full well-control sequence.
+
+Section 01: Define Assessment Envelope
+--------------------------------------
+The scope drives offset selection, formation tops, and report contents.
+Controls:
+
+- Latitude, default 27.4728.
+- Longitude, default 94.912.
+- Radius in kilometers, default 15.
+- Target depth in meters, default 3500.
+- Assess Scope action.
+- Generate Pre-Drill Report action.
+
+Section 02: Engineering Brief Architecture
+-------------------------------------------
+The document preview explains the standard report sequence. Expected sections:
+
+- Executive summary.
+- Offset well analysis.
+- Formation tops prediction.
+- Hazard register.
+- Pore pressure profile.
+- Recommended mud weight.
+- Casing design review.
+- Mitigation strategies.
+
+Assessment synthesis
+--------------------
+Title: “Pre-Drill Assessment Synthesis”.
+Content:
+
+- Selected radius and target depth.
+- Risk category and probability.
+- Offset well count.
+- Risk factors.
+- Predicted NPT.
+- Confidence derived from spatial well density/data density.
+- Formation and hazard highlights.
+
+Generated briefs archive
+------------------------
+Title: “Generated Pre-Drill Briefs Archive”.
+Subtitle: recent briefs stored locally for fast re-evaluation and review.
+Controls:
+
+- Search coordinates or title.
+- Filter recent / risk category / deep targets over 3,000 m.
+- Open report entry.
+- Download or regenerate where available.
+- Delete/clear local entry where supported.
+
+Each archive row displays:
+
+- Report title / coordinate pair.
+- Date.
+- Radius.
+- Target depth.
+- Risk/assessment status.
+
+States and dependencies
+-----------------------
+- Assessing scope.
+- Generating report.
+- Report generation error with retry.
+- No saved pre-drill briefs.
+- Local storage key: nwis_recent_reports.
+- API dependencies: assessLocation and generateReport.
+
+
+PAGE 10: DOCUMENT INGESTION
+===========================
+
+Route: /ingest
+Audience: knowledge/data operator.
+Goal: upload drilling documents, inspect extraction, validate the payload, and
+follow ingestion through parsing, entity extraction, graph mapping, and index
+calibration.
+
+Page introduction
+-----------------
+Title: “Document Ingestion & Knowledge Extraction”.
+Description: upload Daily Drilling Reports, well files, and completion logs for
+automated NLP entity parsing and GraphRAG ingestion.
+
+Upload panel
+------------
+- Drop/upload area.
+- Accepted formats shown: PDF, CSV, JSON, TXT.
+- File selection and staged-file state.
+- Upload / ingest action.
+- Preview mode switch.
+- Status of current document.
+
+Preview / validation panel
+--------------------------
+Heading: “DDR Pre-Ingestion Verification”.
+Purpose: inspect extracted entities before indexing.
+Verification report can show:
+
+- Well identifier.
+- Document type.
+- Formations logged.
+- Depth range.
+- Extracted event table.
+- Event type.
+- Event depth.
+- Description / evidence.
+- Validation warnings or errors.
+
+Pipeline execution panel
+------------------------
+Title: “Knowledge Pipeline Execution”.
+Subtitle: live status of automated document parsing, LLM entity extraction,
+graph mapping, and index calibration.
+
+Stages represented in order:
+
+- Upload / queue.
+- Parse document.
+- Extract entities.
+- Validate entities.
+- Build graph relationships.
+- Build/search index.
+- Complete.
+
+Recent ingestions
+-----------------
+Title: “Recent Ingestions”.
+Subtitle: recently processed DDR logs.
+Rows include:
+
+- Document ID.
+- Filename.
+- Status.
+- Current stage.
+- Updated time.
+- Error message when failed.
+
+Data dependencies
+-----------------
+- ingestDocument.
+- getPipelineStatus.
+- getIngestionHistory.
+- validateIngestion.
+
+States
+------
+- No file selected.
+- Uploading.
+- Queued.
+- Processing with polling.
+- Complete.
+- Validation warning.
+- Pipeline error.
+- History unavailable while current upload remains usable.
+
+
+PAGE 11: USERS AND ACCESS
+==========================
+
+Route: /users
+Audience: administrator.
+Goal: manage authenticated operators, roles, account status, passwords, and
+destructive account actions.
+
+Page introduction
+-----------------
+Title: “User & Access Management”.
+Description: manage operator accounts, RBAC role permissions, and
+authentication credentials.
+Primary action: Create User.
+
+Summary metrics
+---------------
+- Total Accounts / registered operators.
+- Active Accounts / enabled logins.
+- Administrators / full RBAC privilege.
+
+Directory table
+---------------
+Title: “System Operators & Roles”.
+Subtitle: directory of platform users with granular permission scopes.
+Columns:
+
+- Username.
+- Assigned Role.
+- Status.
+- Created At.
+- Actions.
+
+Supported roles
+---------------
+- analyst: read-only maps, GraphRAG, and assessments.
+- engineer: drilling operations, simulator, and ingest.
+- admin: full system access and user management.
+
+Row actions
+-----------
+- Enable or disable account.
+- Change role.
+- Reset password.
+- Delete account.
+- Self-delete is blocked.
+
+Create user modal
+-----------------
+Title: “Create Operator Account”.
+Description: provision a new authenticated user for WellSight intelligence.
+Fields:
+
+- Username, example drilling_engineer_02.
+- Password, minimum six characters.
+- Role selector.
+- Create / cancel.
+
+Reset password modal
+--------------------
+Title includes target username.
+Description explains temporary or permanent password assignment.
+Password field and submit/cancel actions.
+
+Delete confirmation
+-------------------
+Title: “Delete Operator Account”.
+Explicit destructive confirmation with target username.
+
+Data dependencies
+-----------------
+- listUsers.
+- createUser.
+- updateUser.
+- changeUserPassword.
+- deleteUser.
+
+States
+------
+- Loading directory.
+- API error alert.
+- Success toast/banner after every mutation.
+- Empty directory if no users exist.
+- Modal validation.
+- Delete confirmation.
+
+
+PAGE 12: ERROR, 404, AND LOADING SURFACES
+=========================================
+
+Global error boundary
+---------------------
+Label: “Application Exception”.
+Content:
+
+- Error message or fallback for unexpected rendering/API synchronization error.
+- Optional digest/reference ID.
+- Reset action.
+- Return to dashboard action.
+
+404 page
+--------
+Contextual copy uses drilling language:
+
+- HTTP 404.
+- Wellbore Off-Target.
+- Coordinates Not Found.
+- Return to dashboard.
+- Go back / retry navigation action.
+
+Authenticated loading page
+--------------------------
+- Full content skeleton / loading surface.
+- Accessible “Loading workspace” status.
+- Should reserve layout space so navigation and page content do not jump.
+
+
+SUPPLIED SCREENSHOT BASELINE
+============================
+
+Screenshot 1: Ahead-of-bit corridor card
+----------------------------------------
+- Dark navy/slate card with cyan and amber accents.
+- Header identifies “Ahead-of-Bit Early Warning Corridor”.
+- Well ID shown below the heading.
+- Current depth to future depth shown as a range with a positive delta.
+- Red/pink corridor risk badge reads 88% in the supplied example.
+- Target formation row: Tipam Sandstone.
+- Bit depth shown as 2850m.
+- Clustered/raw view switch.
+- Repeated event rows for stuck pipe, kick, and loss circulation.
+- Each row includes event type, UPCOMING badge, depth, distance ahead, event
+  description, offset well IDs, formation match, and expandable evidence.
+- Visual issue to preserve in redesign: the information is valuable, but the
+  dense repeated rows need stronger hierarchy, scan anchors, and responsive
+  behavior.
+
+Screenshot 2: Key risk factors
+------------------------------
+- White page background and a large bordered section titled “Key Risk Factors”.
+- Four risk cards: Kick History, Stuck Pipe Risk, Lost Circulation, Reactive
+  Shale.
+- First three are marked High; Reactive Shale is Medium.
+- Cards contain counts and one-line explanations.
+- The section has substantial unused whitespace below the cards.
+- Desired context: this section should become a decision-oriented risk summary,
+  not just four static tiles.
+
+Screenshot 3: Risk distribution and offset statistics
+-----------------------------------------------------
+- Two large side-by-side cards titled “Risk Distribution” and “Offset
+  Statistics”.
+- Both card bodies are blank in the supplied capture.
+- This is a known functional/content issue: the cards render their headers but
+  do not display their charts or metrics.
+- Any future implementation must define loading, empty, error, and populated
+  states and must verify the actual data mapping.
+
+Screenshot 4: Older reports page
+-------------------------------
+- Page title “Reports”.
+- Subtitle says generate risk assessment reports and pre-drill documents.
+- Left column has Report Configuration with latitude, longitude, radius, and
+  target depth fields.
+- Blue Generate Pre-Drill Report button.
+- Three metric cards below: Historical Wells, Identified Hazards, Confidence
+  Score; all are blank dashes before generation.
+- Report Contents Preview lists Executive Summary, Formation Tops Prediction,
+  Pore Pressure Profile, Casing Design Review, Offset Well Analysis, Hazard
+  Register, Recommended Mud Weight, and Mitigation Strategies.
+- Right column lists repeated Recent Reports rows with document icons and dates.
+- Visual issue: the older page has a static form-first layout and weak feedback
+  after generation. The current report page content model is more detailed, but
+  this screenshot is the baseline that prompted the report-studio improvement.
+
+
+CONTENT HIERARCHY FOR A FUTURE FRESH DESIGN
+============================================
+
+Every page should keep the following order unless the task specifically needs a
+different workflow:
+
+1. Orientation: where the operator is and what decision the page supports.
+2. Current state: live/loaded/empty/error status visible immediately.
+3. Primary action: the one action that advances the workflow.
+4. Decision evidence: metrics, chart, map, event list, or source excerpt.
+5. Detail inspection: tables, tabs, timelines, logs, or expandable evidence.
+6. Next navigation: clear route to nearby wells, correlation, realtime,
+   knowledge, reports, or a well dossier.
+
+The visual design can be completely replaced, but the following information
+architecture should remain intact so the existing API and route flow do not
+break:
+
+- Dashboard is the cross-module command center.
+- Nearby Wells is spatial discovery.
+- Well Dossier is one-well evidence.
+- Correlation is multi-well depth/formational comparison.
+- Real-Time is live telemetry and prediction.
+- Ask NWIS is natural-language retrieval.
+- Knowledge is the searchable historical catalog.
+- Reports is scope-to-PDF synthesis.
+- Ingest is document-to-knowledge pipeline control.
+- Users is administrator-only access control.
+
+
+SOURCE-OF-TRUTH NOTES
+=====================
+
+- This inventory describes the frontend route contracts and content currently
+  represented in the codebase at the time of writing.
+- The supplied screenshots represent visual states and known gaps; they are not
+  replacement instructions for the API or data model.
+- The research/design notes are treated as design context, not executable code
+  instructions.
+- Existing API names and route names should remain stable unless a separate
+  implementation request explicitly authorizes contract changes.

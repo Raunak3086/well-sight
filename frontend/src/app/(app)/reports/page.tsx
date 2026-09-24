@@ -1,29 +1,43 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Calendar,
+  Check,
   CheckCircle2,
+  Clock,
+  Compass,
+  Download,
   FileDown,
   FileText,
-  Filter,
-  Info,
-  Loader2,
+  History,
+  Layers,
   MapPin,
+  RefreshCw,
   Search,
+  Shield,
+  ShieldAlert,
   SlidersHorizontal,
-  Compass
+  Sparkles,
+  Target,
+  ArrowRight,
+  Info,
 } from 'lucide-react';
-import { ContentLayout } from '@/components/layout/ContentLayout';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardBody, CardHeader } from '@/components/ui/Card';
-import { StatCard } from '@/components/ui/StatCard';
+import { ContentLayout, PageHeader } from '@/components/layout';
+import { Card, CardHeader, CardBody } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
+import { StatCard } from '@/components/ui/StatCard';
 import { Alert } from '@/components/ui/Alert';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { Progress } from '@/components/ui/Progress';
+import { useToast } from '@/components/ui/Toast';
 import { assessLocation, generateReport } from '@/lib/api';
 import type { LocationAssessment } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 interface ReportHistoryItem {
   id: string;
@@ -35,15 +49,14 @@ interface ReportHistoryItem {
   depth: number;
 }
 
-const reportSections = [
-  ['Executive Summary', 'Risk posture, confidence, and key actions'],
-  ['Offset Well Analysis', 'Nearby well coverage and event history'],
-  ['Formation Tops Prediction', 'Depth-aligned formation context'],
-  ['Hazard Register', 'Prioritized kick, loss, and stuck-pipe hazards'],
-  ['Pore Pressure Profile', 'Pressure window and drilling envelope'],
-  ['Recommended Mud Weight', 'Offset-informed operating range'],
-  ['Casing Design Review', 'Depth and well-control considerations'],
-  ['Mitigation Strategies', 'Evidence-backed response playbooks'],
+const REPORT_SECTIONS = [
+  { label: 'Executive Summary', detail: 'Corridor risk posture, geological confidence score, and operational summary.' },
+  { label: 'Offset Evidence & Similarity', detail: 'Offset wells within radius, event density, and 6-pillar similarity metrics.' },
+  { label: 'Formation Outlook', detail: 'Predicted formation tops, lithology columns, and depth-aligned horizons.' },
+  { label: 'Downhole Hazard Register', detail: 'Historical kick, loss, stuck pipe, and pressure anomaly breakdown.' },
+  { label: 'Operational Pressure Window', detail: 'Safe mud weight margin, pore pressure, and fracture gradient envelope.' },
+  { label: 'Casing & Well Control Review', detail: 'Casing shoe setting depths, blowout preventer ratings, and contingency plans.' },
+  { label: 'Engineering Mitigation Playbook', detail: 'Evidence-backed drilling practices, trip speed limits, and remedial protocols.' },
 ];
 
 export default function ReportsPage() {
@@ -51,384 +64,489 @@ export default function ReportsPage() {
   const [lon, setLon] = useState('94.912');
   const [radius, setRadius] = useState('15');
   const [depth, setDepth] = useState('3500');
-  const [generating, setGenerating] = useState(false);
-  const [generateError, setGenerateError] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
-  const [recentReports, setRecentReports] = useState<ReportHistoryItem[]>([]);
-  const [historyQuery, setHistoryQuery] = useState('');
-  const [historySort, setHistorySort] = useState<'newest' | 'depth'>('newest');
-  const [historyRadius, setHistoryRadius] = useState<'all' | 'near' | 'wide'>('all');
-  const [historyDepth, setHistoryDepth] = useState<'all' | 'shallow' | 'deep'>('all');
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [reports, setReports] = useState<ReportHistoryItem[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<'all' | 'near' | 'deep'>('all');
+  const { toast } = useToast();
 
   useEffect(() => {
     try {
       const stored = localStorage.getItem('nwis_recent_reports');
-      if (stored) setRecentReports(JSON.parse(stored));
-    } catch (error) {
-      console.error('Failed to load recent reports', error);
+      if (stored) setReports(JSON.parse(stored));
+    } catch {
+      setReports([]);
     }
   }, []);
 
   const filteredReports = useMemo(() => {
-    const query = historyQuery.trim().toLowerCase();
-    return [...recentReports]
-      .filter(item => !query || item.title.toLowerCase().includes(query) || `${item.lat.toFixed(2)}, ${item.lon.toFixed(2)}`.includes(query))
-      .filter(item => historyRadius === 'all' || (historyRadius === 'near' ? item.radius <= 15 : item.radius > 15))
-      .filter(item => historyDepth === 'all' || (historyDepth === 'shallow' ? item.depth <= 3000 : item.depth > 3000))
-      .sort((a, b) => historySort === 'depth' ? b.depth - a.depth : recentReports.indexOf(a) - recentReports.indexOf(b));
-  }, [historyDepth, historyQuery, historyRadius, historySort, recentReports]);
+    const normalized = query.trim().toLowerCase();
+    return reports.filter((item) => {
+      const text = `${item.title} ${item.lat} ${item.lon}`.toLowerCase();
+      const matchesQuery = !normalized || text.includes(normalized);
+      const matchesScope =
+        scope === 'all' || (scope === 'near' ? item.radius <= 15 : item.depth > 3000);
+      return matchesQuery && matchesScope;
+    });
+  }, [query, reports, scope]);
 
-  const saveToHistory = (params: { lat: number; lon: number; radius_km: number; total_depth: number }) => {
-    const newItem: ReportHistoryItem = {
-      id: Math.random().toString(36).substring(2, 9),
-      title: `Pre-Drill Report (${params.lat.toFixed(2)}, ${params.lon.toFixed(2)})`,
+  function persistReport(params: { lat: number; lon: number; radius_km: number; total_depth: number }) {
+    const report: ReportHistoryItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      title: `Pre-Drill Brief (${params.lat.toFixed(2)}°N, ${params.lon.toFixed(2)}°E)`,
       date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
       lat: params.lat,
       lon: params.lon,
       radius: params.radius_km,
       depth: params.total_depth,
     };
-    const updated = [newItem, ...recentReports].slice(0, 10);
-    setRecentReports(updated);
-    localStorage.setItem('nwis_recent_reports', JSON.stringify(updated));
-  };
-
-  const handleGenerate = async () => {
-    setGenerating(true);
-    setGenerateError(null);
+    const next = [report, ...reports].slice(0, 12);
+    setReports(next);
     try {
-      const params = {
-        lat: parseFloat(lat),
-        lon: parseFloat(lon),
-        radius_km: parseFloat(radius),
-        total_depth: parseFloat(depth),
-      };
-      if (![params.lat, params.lon, params.radius_km, params.total_depth].every(Number.isFinite)) {
-        throw new Error('Enter valid numeric coordinates, radius, and target depth.');
-      }
-      if (params.lat < -90 || params.lat > 90 || params.lon < -180 || params.lon > 180 || params.radius_km <= 0 || params.total_depth <= 0) {
-        throw new Error('Check the input ranges: latitude -90 to 90, longitude -180 to 180, and positive radius/depth.');
-      }
-      const [assessData] = await Promise.all([assessLocation(params), generateReport(params)]);
-      setAssessment(assessData);
-      saveToHistory(params);
-    } catch (error: any) {
-      setGenerateError(error?.message || 'Failed to generate report. Please verify connection and parameters.');
-      console.error('Report generation error:', error);
+      localStorage.setItem('nwis_recent_reports', JSON.stringify(next));
+    } catch {
+      // Ignore
+    }
+  }
+
+  async function buildReport() {
+    setGenerating(true);
+    setError(null);
+    const params = { lat: Number(lat), lon: Number(lon), radius_km: Number(radius), total_depth: Number(depth) };
+    if (![params.lat, params.lon, params.radius_km, params.total_depth].every(Number.isFinite)) {
+      setError('Please enter valid numeric values for latitude, longitude, radius, and target depth.');
+      setGenerating(false);
+      return;
+    }
+    if (
+      params.lat < -90 ||
+      params.lat > 90 ||
+      params.lon < -180 ||
+      params.lon > 180 ||
+      params.radius_km <= 0 ||
+      params.total_depth <= 0
+    ) {
+      setError('Check parameter bounds: latitude [-90, 90], longitude [-180, 180], radius and depth must be positive.');
+      setGenerating(false);
+      return;
+    }
+
+    try {
+      const [location] = await Promise.all([assessLocation(params), generateReport(params)]);
+      setAssessment(location);
+      persistReport(params);
+      toast.success('Pre-drill brief compiled', 'PDF generation complete. Download initiated in your browser.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The pre-drill report engine could not complete this brief.');
+      toast.error('Brief generation failed', err instanceof Error ? err.message : 'Check inputs.');
     } finally {
       setGenerating(false);
     }
-  };
+  }
 
-  const handleDownloadHistorical = async (item: ReportHistoryItem) => {
+  async function regenerate(report: ReportHistoryItem) {
+    setGenerating(true);
+    setError(null);
     try {
-      await generateReport({ lat: item.lat, lon: item.lon, radius_km: item.radius, total_depth: item.depth });
-    } catch (error) {
-      setGenerateError(error instanceof Error ? error.message : 'Failed to regenerate report.');
+      const params = { lat: report.lat, lon: report.lon, radius_km: report.radius, total_depth: report.depth };
+      const [location] = await Promise.all([assessLocation(params), generateReport(params)]);
+      setAssessment(location);
+      setLat(String(report.lat));
+      setLon(String(report.lon));
+      setRadius(String(report.radius));
+      setDepth(String(report.depth));
+      toast.success('Brief regenerated', `Pre-drill brief for ${report.title} updated.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to regenerate this brief.');
+    } finally {
+      setGenerating(false);
     }
-  };
+  }
+
+  const riskScore = Math.round((assessment?.risk_prediction?.high_risk_probability || 0) * 100);
+  const confidence = assessment
+    ? Math.min(98, 45 + (assessment.offset_stats?.num_offset_wells || 0) * 4)
+    : 0;
 
   return (
-    <ContentLayout>
+    <ContentLayout maxWidth="full" className="space-y-6">
+      {/* Top Header */}
       <PageHeader
-        title="Engineering Reports & Pre-Drill Briefs"
-        description="Generate evidence-backed pre-drill risk assessments with downloadable multi-page PDF technical briefs"
-        breadcrumbs={[
-          { label: 'Overview', href: '/dashboard' },
-          { label: 'Engineering Reports' }
-        ]}
+        title="Pre-Drill Risk Report Studio"
+        description="Transform offset well data, geological top predictions, downhole hazards, and pore pressure windows into a field-ready technical brief."
+        kicker="eRTMAC Intelligence / Brief Generator"
+        badge={
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+            <span className="w-2 h-2 rounded-full bg-purple-500 animate-pulse" />
+            <span>PDF Engineering Brief v2.6</span>
+          </div>
+        }
+        actions={
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="primary"
+              size="md"
+              onClick={buildReport}
+              isLoading={generating}
+              leftIcon={<FileDown className="w-4 h-4" />}
+            >
+              Generate Pre-Drill Brief
+            </Button>
+          </div>
+        }
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          <Card>
-            <CardHeader
-              title="Pre-Drill Report Builder"
-              subtitle="Define target wellbore coordinates, offset corridor search radius, and target TD"
-              action={
-                <Badge variant="success" dot className="hidden sm:inline-flex text-[11px]">
-                  Corridor Ready
-                </Badge>
-              }
-            />
-            <CardBody className="flex flex-col gap-6 p-6">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Latitude
-                  </label>
-                  <Input value={lat} onChange={event => setLat(event.target.value)} className="font-mono text-xs" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Longitude
-                  </label>
-                  <Input value={lon} onChange={event => setLon(event.target.value)} className="font-mono text-xs" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Radius (km)
-                  </label>
-                  <Input value={radius} onChange={event => setRadius(event.target.value)} className="font-mono text-xs" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-muted">
-                    Target Depth (m)
-                  </label>
-                  <Input value={depth} onChange={event => setDepth(event.target.value)} className="font-mono text-xs" />
-                </div>
-              </div>
+      {error && (
+        <Alert variant="danger" title="Report Generation Error" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
 
-              {/* Preset Ribbon */}
-              <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-foreground">
-                <MapPin className="h-4 w-4 text-primary shrink-0" />
-                <span className="font-semibold">Assam Basin Regional Preset</span>
-                <button
-                  type="button"
-                  onClick={() => { setLat('27.4728'); setLon('94.912'); setRadius('15'); setDepth('3500'); }}
-                  className="ml-auto rounded-lg bg-surface border border-border px-3 py-1 font-semibold text-primary shadow-xs transition hover:bg-surface-secondary"
-                >
-                  Load Recommended Scope
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced(value => !value)}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold text-muted hover:text-foreground transition"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>{showAdvanced ? 'Hide Guidance' : 'Scope Guidance'}</span>
-                </button>
-              </div>
+      {/* KPI StatCards Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          title="Offset Wells in Scope"
+          value={assessment ? assessment.offset_stats?.num_offset_wells?.toString() || '0' : '—'}
+          subtitle={assessment ? `Within ${radius} km radius` : 'Awaiting scope analysis'}
+          icon={<Target className="w-5 h-5 text-primary" />}
+        />
 
-              {showAdvanced && (
-                <div className="grid gap-3 rounded-xl border border-border bg-surface-secondary/50 p-4 text-xs text-muted sm:grid-cols-3 animate-in fade-in-50">
-                  <div>
-                    <span className="font-bold text-foreground">Radius (15 km)</span>
-                    <p className="mt-1 leading-relaxed">Captures the closest offset context without over-weighting distant stratigraphic variations.</p>
-                  </div>
-                  <div>
-                    <span className="font-bold text-foreground">Target Depth</span>
-                    <p className="mt-1 leading-relaxed">Use planned TD so formation horizons and pore pressure windows are evaluated ahead of bit.</p>
-                  </div>
-                  <div>
-                    <span className="font-bold text-foreground">Verifiable Evidence</span>
-                    <p className="mt-1 leading-relaxed">Generated PDF technical brief aggregates offset events, casing programs, and mitigations.</p>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col gap-3 border-t border-border pt-4">
-                {generateError && (
-                  <Alert variant="danger" title="Report Generation Error" onDismiss={() => setGenerateError(null)}>
-                    {generateError}
-                  </Alert>
-                )}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="flex items-center gap-1.5 text-xs text-muted">
-                    <Info className="h-3.5 w-3.5 text-primary" />
-                    <span>PDF compilation executes automated geomechanical risk analysis.</span>
-                  </p>
-                  <Button
-                    onClick={handleGenerate}
-                    disabled={generating}
-                    className="w-full sm:w-auto font-semibold"
-                  >
-                    {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileDown className="mr-2 h-4 w-4" />}
-                    {generating ? 'Compiling AI Engineering Report...' : 'Generate Pre-Drill Report'}
-                  </Button>
-                </div>
-              </div>
-            </CardBody>
-          </Card>
-
-          {/* Quick Metrics */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <StatCard
-              title="Corridor Wells"
-              value={assessment ? assessment.offset_stats.num_offset_wells : '—'}
-              subtitle={`Within ${radius} km radius`}
-              icon={<Compass className="w-5 h-5" />}
-            />
-            <StatCard
-              title="Identified Hazards"
-              value={assessment ? assessment.risk_factors.length : '—'}
-              subtitle="Requires active mitigation"
-              trend={assessment && assessment.risk_factors.length > 0 ? { direction: 'down', label: 'Hazards Present' } : undefined}
-            />
-            <StatCard
-              title="Confidence Score"
-              value={assessment ? `${Math.round((assessment.risk_prediction.high_risk_probability ?? assessment.risk_prediction.heuristic_confidence ?? 0) * 100)}%` : '—'}
-              subtitle="Data density index"
-              trend={assessment ? { direction: 'up', label: 'High Density' } : undefined}
-            />
-          </div>
-
-          {/* Assessment Snapshot Card */}
-          {assessment && (
-            <Card className="border border-primary/20 bg-gradient-to-br from-primary/5 via-surface to-surface">
-              <CardHeader
-                title="Corridor Assessment Snapshot"
-                subtitle="The latest multi-well synthesis output for this target location"
-                action={
-                  <Badge
-                    variant={
-                      assessment.risk_prediction.risk_category === 'High' ? 'danger' :
-                      assessment.risk_prediction.risk_category === 'Medium' ? 'warning' : 'success'
-                    }
-                  >
-                    {assessment.risk_prediction.risk_category} Risk Category
-                  </Badge>
+        <StatCard
+          title="Corridor Risk Posture"
+          value={assessment ? `${riskScore}%` : '—'}
+          subtitle={assessment ? `${assessment.risk_prediction?.risk_category} risk category` : 'Awaiting execution'}
+          icon={<ShieldAlert className={cn('w-5 h-5', riskScore > 60 ? 'text-rose-500' : 'text-amber-500')} />}
+          trend={
+            assessment
+              ? {
+                  value: assessment.risk_prediction?.risk_category,
+                  direction: riskScore > 50 ? 'up' : 'down',
+                  positiveIsGood: false,
                 }
-              />
-              <CardBody className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 p-6 pt-0">
-                <div className="bg-surface-secondary/40 p-3.5 rounded-xl border border-border">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Risk Probability</p>
-                  <p className="mt-1 text-2xl font-black text-foreground font-mono">
-                    {Math.round((assessment.risk_prediction.high_risk_probability ?? 0) * 100)}%
-                  </p>
-                </div>
-                <div className="bg-surface-secondary/40 p-3.5 rounded-xl border border-border">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Offset Incidents</p>
-                  <p className="mt-1 text-2xl font-black text-foreground font-mono">
-                    {assessment.offset_stats.num_offset_events_total}
-                  </p>
-                </div>
-                <div className="bg-surface-secondary/40 p-3.5 rounded-xl border border-border">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">NPT Exposure</p>
-                  <p className="mt-1 text-2xl font-black text-danger-500 font-mono">
-                    {Math.round(assessment.offset_stats.total_offset_npt_hours)}h
-                  </p>
-                </div>
-                <div className="bg-surface-secondary/40 p-3.5 rounded-xl border border-border">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Mud Envelope</p>
-                  <p className="mt-1 text-2xl font-black text-foreground font-mono">
-                    {assessment.offset_stats.min_offset_mud_weight}–{assessment.offset_stats.max_offset_mud_weight} ppg
-                  </p>
-                </div>
-              </CardBody>
-            </Card>
-          )}
+              : undefined
+          }
+        />
 
-          {/* Standard Report Sections Checklist */}
-          <Card>
-            <CardHeader
-              title="Standard Technical Report Contents"
-              subtitle="Every generated pre-drill document includes these decision-support modules"
-            />
-            <CardBody className="p-6 pt-0">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {reportSections.map(([title, detail]) => (
-                  <div
-                    key={title}
-                    className="flex items-start gap-3 rounded-xl border border-border bg-surface-secondary/40 p-3 transition hover:border-primary/40 hover:bg-surface-secondary/70"
-                  >
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-                    <div>
-                      <p className="text-xs font-bold text-foreground">{title}</p>
-                      <p className="mt-0.5 text-[11px] text-muted leading-relaxed">{detail}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardBody>
-          </Card>
-        </div>
+        <StatCard
+          title="Geological Confidence"
+          value={assessment ? `${confidence}%` : '—'}
+          subtitle="Derived from spatial well density"
+          icon={<Compass className="w-5 h-5 text-emerald-500" />}
+        />
 
-        {/* Sidebar: Report Library */}
-        <Card className="h-fit lg:col-span-1">
+        <StatCard
+          title="Brief Structure"
+          value={`${REPORT_SECTIONS.length} Sections`}
+          subtitle="Full well-control sequence"
+          icon={<FileText className="w-5 h-5 text-purple-500" />}
+        />
+      </div>
+
+      {/* Scope Configuration & Report Blueprint */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Scope Definition (6 cols) */}
+        <Card className="lg:col-span-6 flex flex-col justify-between">
           <CardHeader
-            title="Report Library"
-            subtitle="Previously compiled technical assessments"
+            title="01 / Define Assessment Envelope"
+            subtitle="The spatial coordinate and target depth drive offset selection, formation tops, and PDF contents."
+            action={
+              <Badge variant="info">Target Scope</Badge>
+            }
           />
-          <div className="border-b border-border p-4 space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input
-                value={historyQuery}
-                onChange={event => setHistoryQuery(event.target.value)}
-                placeholder="Search coordinates or name"
-                className="w-full rounded-xl border border-border bg-surface-secondary/60 py-2 pl-9 pr-3 text-xs text-foreground placeholder:text-muted outline-none transition focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/20"
+          <CardBody className="p-6 pt-2 space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Latitude (°N)"
+                value={lat}
+                onChange={(e) => setLat(e.target.value)}
+                placeholder="27.4728"
+              />
+              <Input
+                label="Longitude (°E)"
+                value={lon}
+                onChange={(e) => setLon(e.target.value)}
+                placeholder="94.912"
+              />
+              <Input
+                label="Search Radius (km)"
+                type="number"
+                min="1"
+                max="100"
+                value={radius}
+                onChange={(e) => setRadius(e.target.value)}
+                placeholder="15"
+              />
+              <Input
+                label="Target True Depth (m)"
+                type="number"
+                step="100"
+                value={depth}
+                onChange={(e) => setDepth(e.target.value)}
+                placeholder="3500"
               />
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs text-muted">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <Filter className="h-3.5 w-3.5" />
-                <span>{filteredReports.length} reports</span>
+
+            {/* Quick Regional Preset Bar */}
+            <div className="p-4 rounded-xl bg-surface-secondary border border-border flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <span className="text-xs font-bold text-foreground block">
+                  Recommended Regional Preset
+                </span>
+                <span className="text-[11px] text-muted block">
+                  Assam Basin • 15 km Radius • 3,500 m TD • Tipam Sandstone
+                </span>
+              </div>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setLat('27.4728');
+                  setLon('94.912');
+                  setRadius('15');
+                  setDepth('3500');
+                }}
+              >
+                Apply Preset
+              </Button>
+            </div>
+
+            <div className="pt-2 flex items-center justify-between border-t border-border">
+              <span className="text-xs text-muted">
+                Generates a comprehensive PDF document for drilling review.
               </span>
-              <select
-                aria-label="Sort reports"
-                value={historySort}
-                onChange={event => setHistorySort(event.target.value as 'newest' | 'depth')}
-                className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-foreground outline-none"
+              <Button
+                variant="primary"
+                onClick={buildReport}
+                isLoading={generating}
+                leftIcon={<Download className="w-4 h-4" />}
               >
-                <option value="newest">Newest first</option>
-                <option value="depth">Deepest target</option>
-              </select>
+                {generating ? 'Building Brief...' : 'Compile Brief'}
+              </Button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                aria-label="Filter report radius"
-                value={historyRadius}
-                onChange={event => setHistoryRadius(event.target.value as 'all' | 'near' | 'wide')}
-                className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-muted outline-none"
-              >
-                <option value="all">All radii</option>
-                <option value="near">≤ 15 km</option>
-                <option value="wide">&gt; 15 km</option>
-              </select>
-              <select
-                aria-label="Filter report target depth"
-                value={historyDepth}
-                onChange={event => setHistoryDepth(event.target.value as 'all' | 'shallow' | 'deep')}
-                className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-muted outline-none"
-              >
-                <option value="all">All depths</option>
-                <option value="shallow">≤ 3,000 m</option>
-                <option value="deep">&gt; 3,000 m</option>
-              </select>
+          </CardBody>
+        </Card>
+
+        {/* Right: Report Architecture (6 cols) */}
+        <Card className="lg:col-span-6 flex flex-col justify-between">
+          <CardHeader
+            title="02 / Engineering Brief Architecture"
+            subtitle="Every generated pre-drill document follows a standard engineering sequence."
+            action={
+              <Badge variant="success">7 Standard Sections</Badge>
+            }
+          />
+          <CardBody className="p-6 pt-2 space-y-3">
+            <div className="space-y-2">
+              {REPORT_SECTIONS.map((sec, idx) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-xl bg-surface-secondary/50 border border-border/60 flex items-start gap-3"
+                >
+                  <div className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-bold">
+                    {idx + 1}
+                  </div>
+                  <div className="space-y-0.5 flex-1 min-w-0">
+                    <span className="text-xs font-bold text-foreground block">{sec.label}</span>
+                    <span className="text-[11px] text-muted block leading-snug">{sec.detail}</span>
+                  </div>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                </div>
+              ))}
             </div>
-          </div>
-          <CardBody className="p-0">
-            {filteredReports.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted">
-                <FileText className="mx-auto mb-2 h-8 w-8 text-muted/40" />
-                No matching reports in local history.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {filteredReports.map(item => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    className="group flex w-full items-start justify-between p-4 text-left transition hover:bg-surface-secondary/50"
-                    onClick={() => handleDownloadHistorical(item)}
-                  >
-                    <span className="flex gap-3">
-                      <span className="mt-0.5 rounded-xl bg-primary/10 border border-primary/20 p-2 text-primary shrink-0">
-                        <FileText className="h-4 w-4" />
-                      </span>
-                      <span>
-                        <span className="block text-xs font-bold text-foreground transition group-hover:text-primary">
-                          {item.title}
-                        </span>
-                        <span className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
-                          <Calendar className="h-3 w-3" />
-                          <span>{item.date}</span>
-                        </span>
-                        <span className="mt-1.5 block text-[10px] text-muted font-mono">
-                          {item.radius}km corridor &bull; {item.depth}m TD
-                        </span>
-                      </span>
-                    </span>
-                    <FileDown className="mt-1 h-4 w-4 text-muted transition group-hover:text-primary group-hover:scale-110" />
-                  </button>
-                ))}
-              </div>
-            )}
           </CardBody>
         </Card>
       </div>
+
+      {/* Assessment Readout if generated */}
+      {assessment && (
+        <Card>
+          <CardHeader
+            title="Pre-Drill Assessment Synthesis"
+            subtitle="Corridor parameters synthesized into this brief."
+            action={
+              <Badge variant={riskScore > 60 ? 'critical' : 'warning'}>
+                {assessment.risk_prediction?.risk_category} Posture
+              </Badge>
+            }
+          />
+          <CardBody className="p-6 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-surface-secondary border border-border">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+                  Dominant Hazard Driver
+                </span>
+                <div className="mt-1 text-sm font-bold text-foreground truncate">
+                  {assessment.risk_factors?.[0]?.factor || 'Normal Corridor'}
+                </div>
+                <span className="text-[11px] text-muted mt-0.5 block truncate">
+                  {assessment.risk_factors?.[0]?.detail || 'No high severity offset incident'}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-surface-secondary border border-border">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+                  Offset Incident Density
+                </span>
+                <div className="mt-1 text-xl font-bold font-mono text-foreground">
+                  {(assessment.offset_stats?.num_offset_kicks || 0) +
+                    (assessment.offset_stats?.num_offset_losses || 0) +
+                    (assessment.offset_stats?.num_offset_stuck_pipe || 0)}{' '}
+                  events
+                </div>
+                <span className="text-[11px] text-muted mt-0.5 block">
+                  Across {assessment.offset_stats?.num_offset_wells || 0} offset wells
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-surface-secondary border border-border">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+                  Corridor Average NPT
+                </span>
+                <div className="mt-1 text-xl font-bold font-mono text-purple-500">
+                  {Math.round(assessment.offset_stats?.avg_offset_npt || 0)} hrs
+                </div>
+                <span className="text-[11px] text-muted mt-0.5 block">
+                  Historical non-productive time
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-surface-secondary border border-border">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted font-mono">
+                  Nearest Offset Reference
+                </span>
+                <div className="mt-1 text-sm font-bold text-foreground truncate">
+                  {assessment.nearby_wells?.[0]?.name || 'OIL Offset'}
+                </div>
+                <span className="text-[11px] text-muted mt-0.5 block font-mono">
+                  {assessment.nearby_wells?.[0]?.distance_km.toFixed(1)} km from wellhead
+                </span>
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      {/* Recent Briefs History */}
+      <Card>
+        <CardHeader
+          title="Generated Pre-Drill Briefs Archive"
+          subtitle="Recent briefs stored locally for fast re-evaluation and review."
+          action={
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono text-muted">{filteredReports.length} briefs in library</span>
+            </div>
+          }
+        />
+        <CardBody className="p-6 pt-2 space-y-4">
+          {/* Search & Filter Bar */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search coordinates or title..."
+                className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-surface border border-border text-foreground placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none',
+                  scope === 'all'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-surface-secondary text-muted hover:text-foreground'
+                )}
+              >
+                All Briefs
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('near')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none',
+                  scope === 'near'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-surface-secondary text-muted hover:text-foreground'
+                )}
+              >
+                Near Scope (≤15 km)
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('deep')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all select-none',
+                  scope === 'deep'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-surface-secondary text-muted hover:text-foreground'
+                )}
+              >
+                Deep Targets (&gt;3,000 m)
+              </button>
+            </div>
+          </div>
+
+          {/* Reports Table / List */}
+          {filteredReports.length === 0 ? (
+            <EmptyState
+              title="No Saved Pre-Drill Briefs"
+              description="Compile a new brief using the scope panel above to generate and archive your first engineering dossier."
+              icon={<FileText className="w-8 h-8 text-muted" />}
+              action={
+                <Button variant="secondary" size="sm" onClick={buildReport}>
+                  Compile New Brief
+                </Button>
+              }
+            />
+          ) : (
+            <div className="divide-y divide-border border border-border rounded-xl overflow-hidden bg-surface">
+              {filteredReports.map((report) => (
+                <div
+                  key={report.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-secondary/40 transition-colors"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-bold text-foreground truncate">
+                        {report.title}
+                      </div>
+                      <div className="text-[11px] text-muted font-mono flex items-center gap-2 flex-wrap">
+                        <span>{report.date}</span>
+                        <span>•</span>
+                        <span>{report.radius} km radius</span>
+                        <span>•</span>
+                        <span>{report.depth.toLocaleString()} m TD</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => regenerate(report)}
+                      isLoading={generating}
+                      leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                    >
+                      Regenerate
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
     </ContentLayout>
   );
 }

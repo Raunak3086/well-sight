@@ -364,13 +364,18 @@ export function Topbar() {
           <button
             type="button"
             onClick={() => setShowUserMenu((prev) => !prev)}
-            className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-surface-subtle transition-colors"
+            className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-surface-subtle transition-colors group"
             aria-label="User profile menu"
             aria-expanded={showUserMenu}
           >
-            <Avatar name={userName} size="sm" status="online" />
+            <Avatar
+              src={userRole === 'admin' ? '/images/user/owner.png' : '/images/user/user-01.jpg'}
+              name={userName}
+              size="sm"
+              status="online"
+            />
             <div className="hidden sm:flex flex-col text-left">
-              <span className="text-xs font-semibold text-heading leading-tight capitalize truncate max-w-[120px]">
+              <span className="text-xs font-semibold text-heading leading-tight capitalize truncate max-w-[120px] group-hover:text-primary transition-colors">
                 {userName}
               </span>
               <span className="text-[10px] text-muted leading-tight capitalize">
@@ -381,9 +386,16 @@ export function Topbar() {
 
           {showUserMenu && (
             <div className="absolute right-0 top-12 w-52 bg-surface border border-default rounded-2xl shadow-elevated z-50 p-1.5 divide-y divide-default/50 animate-scale-in">
-              <div className="px-3 py-2 text-left">
-                <p className="text-xs font-semibold text-heading capitalize">{userName}</p>
-                <p className="text-[11px] text-muted font-mono mt-0.5">{userRole} permissions</p>
+              <div className="px-3 py-2.5 text-left flex items-center gap-3">
+                <Avatar
+                  src={userRole === 'admin' ? '/images/user/owner.png' : '/images/user/user-01.jpg'}
+                  name={userName}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-heading capitalize truncate">{userName}</p>
+                  <p className="text-[11px] text-muted font-mono mt-0.5 capitalize">{userRole} access</p>
+                </div>
               </div>
 
               <div className="py-1">

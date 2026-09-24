@@ -34,7 +34,13 @@ export default function NotFound() {
         </Link>
         <Button
           variant="secondary"
-          onClick={() => window.history.back()}
+          onClick={() => {
+            if (typeof window !== 'undefined' && window.history.length > 1) {
+              window.history.back();
+            } else {
+              window.location.href = '/dashboard';
+            }
+          }}
           className="font-medium"
         >
           <ArrowLeft className="w-4 h-4 mr-1.5" />

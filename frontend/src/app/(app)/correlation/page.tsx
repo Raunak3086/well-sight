@@ -105,6 +105,11 @@ function CorrelationContent() {
     }
   };
 
+  React.useEffect(() => {
+    handleLoad();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const chartData = React.useMemo(() => {
     if (!drillingParams || !drillingParams.wells || drillingParams.wells.length === 0) return [];
     const depthMap: Record<number, Record<string, any>> = {};
@@ -211,26 +216,26 @@ function CorrelationContent() {
               title="Correlated Wells"
               value={correlationData.wells.length}
               subtitle={`Within ${radius} km radius`}
-              icon={<Layers className="w-5 h-5" />}
+              icon={<Layers className="w-5 h-5 text-primary" />}
             />
             <StatCard
               title="Max Penetration"
               value={`${correlationData.max_depth_m || 0}m`}
               subtitle="True vertical depth"
-              icon={<Activity className="w-5 h-5" />}
+              icon={<Activity className="w-5 h-5 text-cyan-500" />}
             />
             <StatCard
               title="Offset Incidents"
               value={totalIncidents}
               subtitle={`${totalOffsetNPT.toFixed(1)} hrs total NPT`}
               trend={{ direction: totalIncidents > 0 ? 'down' : 'up', label: totalIncidents > 0 ? 'Hazard Alert' : 'Nominal' }}
-              icon={<ShieldAlert className="w-5 h-5" />}
+              icon={<ShieldAlert className="w-5 h-5 text-rose-500" />}
             />
             <StatCard
               title="Risk Horizons"
               value={formationRisks?.formations.length || 0}
               subtitle="Mapped geological units"
-              icon={<Clock className="w-5 h-5" />}
+              icon={<Clock className="w-5 h-5 text-amber-500" />}
             />
           </div>
         )}

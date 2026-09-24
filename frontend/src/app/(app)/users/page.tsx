@@ -13,6 +13,7 @@ import { Card, CardHeader, CardBody } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
+import { Avatar } from '@/components/ui/Avatar';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -182,7 +183,7 @@ export default function UsersManagementPage() {
               title="Total Accounts"
               value={totalUsers}
               subtitle="Registered operators"
-              icon={<Users className="w-5 h-5" />}
+              icon={<Users className="w-5 h-5 text-primary" />}
             />
             <StatCard
               title="Active Accounts"
@@ -238,13 +239,26 @@ export default function UsersManagementPage() {
                         <tr key={u.id} className="hover:bg-surface-secondary/40 transition-colors">
                           <td className="py-3.5 px-6 font-mono text-muted text-xs">#{u.id}</td>
                           <td className="py-3.5 px-6 font-bold text-foreground">
-                            <div className="flex items-center gap-2">
-                              <span>{u.username}</span>
-                              {isSelf && (
-                                <Badge variant="info" className="text-[10px] font-normal">
-                                  You
-                                </Badge>
-                              )}
+                            <div className="flex items-center gap-3">
+                              <Avatar
+                                src={
+                                  u.role === 'admin'
+                                    ? '/images/user/owner.png'
+                                    : u.role === 'engineer'
+                                    ? '/images/user/user-01.jpg'
+                                    : '/images/user/user-02.jpg'
+                                }
+                                name={u.username}
+                                size="sm"
+                              />
+                              <div className="flex items-center gap-2">
+                                <span className="capitalize">{u.username}</span>
+                                {isSelf && (
+                                  <Badge variant="info" className="text-[10px] font-normal">
+                                    You
+                                  </Badge>
+                                )}
+                              </div>
                             </div>
                           </td>
                           <td className="py-3.5 px-6">

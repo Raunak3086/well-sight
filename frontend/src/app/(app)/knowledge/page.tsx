@@ -102,26 +102,26 @@ export default function KnowledgePage() {
             title="Archived Records"
             value={total}
             subtitle="Indexed drilling incidents"
-            icon={<BookOpen className="w-5 h-5" />}
+            icon={<BookOpen className="w-5 h-5 text-primary" />}
           />
           <StatCard
             title="Incident Types"
             value={eventTypes.length}
             subtitle="Distinct hazard classes"
-            icon={<ShieldAlert className="w-5 h-5" />}
+            icon={<ShieldAlert className="w-5 h-5 text-rose-500" />}
           />
           <StatCard
             title="Mapped Formations"
             value={formations.length}
             subtitle="Regional stratigraphy"
-            icon={<Layers className="w-5 h-5" />}
+            icon={<Layers className="w-5 h-5 text-cyan-500" />}
           />
           <StatCard
             title="Total NPT Loss"
             value={`${totalNPT.toFixed(1)}h`}
             subtitle="Across current query"
             trend={totalNPT > 0 ? { direction: 'down', label: 'NPT Recorded' } : undefined}
-            icon={<Sparkles className="w-5 h-5" />}
+            icon={<Sparkles className="w-5 h-5 text-amber-500" />}
           />
         </div>
 

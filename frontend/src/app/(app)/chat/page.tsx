@@ -1,31 +1,42 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ContentLayout } from '@/components/layout/ContentLayout';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Input } from '@/components/ui/Input';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { Switch } from '@/components/ui/Switch';
-import { chatQuery } from '@/lib/api';
-import { ChatResponse, SourceExcerpt } from '@/lib/types';
+import Link from 'next/link';
 import {
-  MessageSquare,
-  Send,
-  MapPin,
-  Settings2,
-  Sparkles,
-  FileText,
+  ArrowRight,
+  BookOpen,
   CheckCircle2,
-  ShieldCheck,
   Database,
-  ArrowRight
+  ExternalLink,
+  FileText,
+  Filter,
+  Globe2,
+  Layers,
+  MapPin,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Send,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  User,
+  X,
 } from 'lucide-react';
+import { ContentLayout, PageHeader } from '@/components/layout';
+import { Card, CardHeader, CardBody } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Switch } from '@/components/ui/Switch';
+import { Badge } from '@/components/ui/Badge';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Alert } from '@/components/ui/Alert';
+import { chatQuery } from '@/lib/api';
+import type { ChatResponse, SourceExcerpt } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { HistoricalRiskPanel } from '@/components/domain/HistoricalRiskPanel';
 
-type Message = {
+type ChatMessage = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
@@ -34,321 +45,451 @@ type Message = {
   llm_explained?: boolean;
 };
 
-function ChatContent() {
-  const [messages, setMessages] = useState<Message[]>([]);
+const PROMPT_STARTERS = [
+  'What hazards are most likely ahead of the bit in Tipam Sandstone?',
+  'Compare stuck-pipe incidents and causes across offset wells.',
+  'Which geological formations show the highest circulation loss risk?',
+  'Recommend safe mud weight and mitigations for a 0.5 ppg gas kick.',
+];
+
+function IntelligenceChat() {
+  const searchParams = useSearchParams();
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showFilter, setShowFilter] = useState(false);
-  const [explainWithLlm, setExplainWithLlm] = useState(false);
+  const [showScope, setShowScope] = useState(false);
+  const [explain, setExplain] = useState(true);
   const [lat, setLat] = useState('27.4728');
   const [lon, setLon] = useState('94.912');
   const [radius, setRadius] = useState('20');
+  const [error, setError] = useState<string | null>(null);
 
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const searchParams = useSearchParams();
+  useEffect(() => {
+    const initialQuery = searchParams.get('query');
+    if (initialQuery && !messages.length) {
+      void sendMessage(initialQuery);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  const handleSend = async (text: string = input) => {
-    if (!text.trim()) return;
-    const userMsg: Message = { id: Date.now().toString(), role: 'user', content: text };
-    setMessages(prev => [...prev, userMsg]);
+  async function sendMessage(value = input) {
+    const query = value.trim();
+    if (!query || loading) return;
+
+    setMessages((current) => [
+      ...current,
+      { id: `user-${Date.now()}`, role: 'user', content: query },
+    ]);
     setInput('');
     setLoading(true);
+    setError(null);
 
     try {
-      const scope = showFilter ? { lat: parseFloat(lat), lon: parseFloat(lon), radius_km: parseFloat(radius) } : undefined;
-      const res = await chatQuery({
-        query: text,
-        explain_with_llm: explainWithLlm,
-        ...scope
+      const response: ChatResponse = await chatQuery({
+        query,
+        explain_with_llm: explain,
+        ...(showScope ? { lat: Number(lat), lon: Number(lon), radius_km: Number(radius) } : {}),
       });
-      const asstMsg: Message = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: res.answer,
-        sources: res.sources,
-        excerpts: res.excerpts,
-        llm_explained: res.llm_explained
-      };
-      setMessages(prev => [...prev, asstMsg]);
-    } catch (e) {
-      setMessages(prev => [...prev, {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: 'Error communicating with NWIS intelligence backend. Please verify your connection.'
-      }]);
+
+      setMessages((current) => [
+        ...current,
+        {
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          content: response.answer,
+          sources: response.sources,
+          excerpts: response.excerpts,
+          llm_explained: response.llm_explained,
+        },
+      ]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The GraphRAG intelligence assistant could not resolve this query.'
+      );
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  // Auto-send query from URL search param
-  useEffect(() => {
-    const q = searchParams.get('query');
-    if (q && q.trim()) {
-      handleSend(q.trim());
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  function resetConversation() {
+    setMessages([]);
+    setError(null);
+    setInput('');
+  }
 
-  const suggestions = [
-    "What are the common hazards in the Tipam formation?",
-    "Summarize stuck pipe incidents near well WL-442",
-    "Optimal mud weight for deeper limestone sections",
-    "Compare ROP between bits used in recent offset wells"
-  ];
-
-  const [mode, setMode] = useState<'graphrag' | 'assistant'>('graphrag');
+  const lastAnswer = [...messages].reverse().find((item) => item.role === 'assistant');
 
   return (
-    <ContentLayout className="min-h-[calc(100vh-4rem)] flex flex-col p-4 md:p-6 space-y-4">
-      {/* Top Mode Navigation Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface border border-border rounded-2xl p-3 shadow-xs">
-        <div className="flex items-center gap-2">
+    <ContentLayout maxWidth="full" className="space-y-6">
+      {/* Top Header */}
+      <PageHeader
+        title="GraphRAG Drilling Intelligence Assistant"
+        description="Query historical offset well events, formation geomechanics, and engineering mitigations using natural language backed by verifiable graph evidence."
+        kicker="Domain AI & Knowledge Graph"
+        badge={
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Graph Knowledge Base Online</span>
+          </div>
+        }
+        actions={
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={resetConversation}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+            >
+              New Query Session
+            </Button>
+            <Link href="/knowledge">
+              <Button variant="secondary" size="sm" leftIcon={<BookOpen className="w-3.5 h-3.5" />}>
+                Browse Lessons
+              </Button>
+            </Link>
+          </div>
+        }
+      />
+
+      {/* Control & Filter Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 px-5 rounded-2xl bg-surface border border-border shadow-xs">
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+            <Globe2 className="w-4 h-4 text-primary" />
+            <span>Target Corridor: Assam Basin</span>
+          </div>
+          <div className="h-4 w-px bg-border" />
           <button
             type="button"
-            onClick={() => setMode('graphrag')}
+            onClick={() => setShowScope((prev) => !prev)}
             className={cn(
-              'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2',
-              mode === 'graphrag'
-                ? 'bg-primary text-white shadow-sm'
-                : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors',
+              showScope
+                ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                : 'bg-surface-secondary text-muted hover:text-foreground border-border'
             )}
           >
-            <Database className="w-3.5 h-3.5" />
-            <span>GraphRAG Evidence Search</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('assistant')}
-            className={cn(
-              'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-2',
-              mode === 'assistant'
-                ? 'bg-primary text-white shadow-sm'
-                : 'bg-surface-secondary text-muted hover:text-foreground border border-border'
-            )}
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Conversational Assistant</span>
+            <Filter className="w-3.5 h-3.5" />
+            <span>{showScope ? 'Hide Spatial Scope' : 'Add Spatial Scope'}</span>
           </button>
         </div>
 
-        <div className="text-xs font-medium">
-          {mode === 'graphrag' ? (
-            <span className="flex items-center gap-1.5 text-primary">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
-              <span>Audit-Ready Evidence & Strict Metadata Filtering</span>
-            </span>
-          ) : (
-            <span className="flex items-center gap-1.5 text-muted">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              <span>Location-Scoped Conversational Retrieval</span>
-            </span>
-          )}
+        <div className="flex items-center gap-3">
+          <Switch
+            checked={explain}
+            onChange={setExplain}
+            label="Explain with LLM synthesis"
+            size="sm"
+          />
         </div>
       </div>
 
-      {mode === 'graphrag' ? (
-        <HistoricalRiskPanel />
-      ) : (
-        <div className="flex-1 flex flex-col max-w-5xl w-full mx-auto bg-surface rounded-2xl shadow-sm border border-border overflow-hidden relative">
-          {/* Top Header Bar with Filter & LLM Toggle */}
-          <div className="bg-surface-secondary/50 border-b border-border p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2 text-foreground">
-                <MapPin className="w-4 h-4 text-primary" />
-                <span className="font-semibold text-muted">Spatial Scope:</span>
-                {showFilter ? (
-                  <span className="text-primary font-mono font-medium">{radius}km around ({lat}, {lon})</span>
-                ) : (
-                  <span className="text-muted">Global (All Offset Wells)</span>
-                )}
-              </div>
+      {/* Main Grid: Chat Thread (7 cols) + Evidence & Context (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Chat Thread Panel (7 cols) */}
+        <Card className="lg:col-span-7 flex flex-col h-[700px] overflow-hidden">
+          <CardHeader
+            title="Intelligence Thread"
+            subtitle="Citations and evidence nodes are verified against the Assam offset database."
+            action={
+              messages.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={resetConversation}
+                  className="text-xs text-muted hover:text-foreground p-1 rounded-md"
+                  title="Clear conversation"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : null
+            }
+          />
 
-              {/* Explain with LLM Switch */}
-              <div className="flex items-center gap-2 bg-surface px-3 py-1 rounded-xl border border-border">
-                <Switch
-                  checked={explainWithLlm}
-                  onChange={setExplainWithLlm}
-                  aria-label="Explain in plain language"
-                />
-                <span className="flex items-center gap-1 font-medium text-foreground text-xs">
-                  <Sparkles className={cn("w-3.5 h-3.5", explainWithLlm ? "text-amber-500 fill-amber-500" : "text-muted")} />
-                  Plain-Language Synthesis
-                </span>
-              </div>
-            </div>
-
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setShowFilter(!showFilter)}
-              className="h-8 text-xs font-semibold gap-1.5"
-            >
-              <Settings2 className="w-3.5 h-3.5" />
-              <span>{showFilter ? 'Close Spatial Filter' : 'Set Coordinates'}</span>
-            </Button>
-          </div>
-
-          {showFilter && (
-            <div className="bg-surface border-b border-border p-4 flex flex-wrap gap-4 items-end animate-in fade-in duration-200">
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">Target Latitude</label>
-                <Input className="h-8 text-xs w-32 font-mono" value={lat} onChange={e => setLat(e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">Target Longitude</label>
-                <Input className="h-8 text-xs w-32 font-mono" value={lon} onChange={e => setLon(e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-muted mb-1">Search Radius (km)</label>
-                <Input className="h-8 text-xs w-32 font-mono" value={radius} onChange={e => setRadius(e.target.value)} />
-              </div>
-            </div>
-          )}
-
-          {/* Message History Area */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-6 bg-surface min-h-[420px]">
-            {messages.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-12">
-                <div className="w-16 h-16 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center mb-4 text-primary">
-                  <MessageSquare className="w-8 h-8" />
-                </div>
-                <h2 className="text-xl font-bold text-foreground mb-2">NWIS Verifiable Knowledge Search</h2>
-                <p className="text-muted max-w-md text-xs leading-relaxed mb-5">
-                  Retrieve exact verbatim excerpts from historical Daily Drilling Reports (DDR) and Well Completion Reports with FAISS semantic indexing.
-                </p>
-                <div className="flex items-center gap-2 text-xs bg-surface-secondary text-foreground px-4 py-2 rounded-full border border-border">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                  <span className="font-medium">Direct FAISS citation proof for 100% auditable engineering decisions</span>
-                </div>
-              </div>
-            ) : (
-              messages.map(msg => (
-                <div key={msg.id} className={cn("flex flex-col max-w-[85%]", msg.role === 'user' ? "self-end" : "self-start")}>
-                  {msg.role === 'assistant' && (
-                    <div className="flex items-center gap-2 mb-1.5 ml-1">
-                      {msg.llm_explained ? (
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-purple-600 dark:text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2.5 py-0.5 rounded-lg">
-                          <Sparkles className="w-3 h-3 text-purple-500" /> Plain-Language Synthesis + Audit Trail
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-500" /> FAISS Verifiable Excerpt Proof
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  <div className={cn(
-                    "px-4 py-3.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap rounded-2xl shadow-sm",
-                    msg.role === 'user'
-                      ? "bg-primary text-white rounded-tr-sm"
-                      : "bg-surface-secondary/70 border border-border text-foreground rounded-tl-sm"
-                  )}>
-                    {msg.content}
+          <CardBody className="p-0 flex-1 flex flex-col min-h-0 bg-surface-secondary/20">
+            {/* Scrollable Messages Container */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {messages.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-4">
+                  <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                    <Sparkles className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1 max-w-md">
+                    <h3 className="text-base font-bold text-foreground">
+                      What drilling decisions need evidence?
+                    </h3>
+                    <p className="text-xs text-muted leading-relaxed">
+                      Ask about specific formation hazards, historical kicks, casing designs, or recommended mud weights across nearby wells.
+                    </p>
                   </div>
 
-                  {/* Direct Verifiable Source Proof Cards */}
-                  {msg.excerpts && msg.excerpts.length > 0 && (
-                    <div className="mt-3 flex flex-col gap-2.5 ml-1">
-                      <div className="text-[11px] font-bold text-muted uppercase tracking-wider flex items-center gap-1.5">
-                        <FileText className="w-3.5 h-3.5 text-primary" />
-                        <span>Verified Source Report Excerpts ({msg.excerpts.length})</span>
-                      </div>
-                      {msg.excerpts.map((exc, i) => (
-                        <div key={i} className="bg-surface border border-border rounded-xl p-3.5 shadow-sm text-xs space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-                            <span className="font-semibold text-foreground flex items-center gap-1.5">
-                              <span className="w-4 h-4 rounded-full bg-primary/10 text-primary text-[10px] flex items-center justify-center font-bold">
-                                {i + 1}
-                              </span>
-                              {exc.source_label || exc.well_id || 'Report Excerpt'}
-                            </span>
-                            {exc.similarity_distance !== undefined && (
-                              <span className="text-[10px] text-muted font-mono bg-surface-secondary px-2 py-0.5 rounded border border-border">
-                                Distance: {exc.similarity_distance}
-                              </span>
-                            )}
-                          </div>
-                          <blockquote className="text-foreground/90 italic bg-surface-secondary/40 p-3 rounded-lg border-l-4 border-primary leading-relaxed text-xs">
-                            "{exc.text}"
-                          </blockquote>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Fallback sources badges */}
-                  {(!msg.excerpts || msg.excerpts.length === 0) && msg.sources && msg.sources.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-2 ml-1">
-                      {msg.sources.map((src, i) => (
-                        <Badge key={i} variant="success" className="text-[10px]">
-                          {src}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-lg pt-2">
+                    {PROMPT_STARTERS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => void sendMessage(prompt)}
+                        className="p-3 text-left rounded-xl border border-border bg-surface hover:bg-surface-secondary hover:border-primary/40 transition-all text-xs text-muted hover:text-foreground flex items-center justify-between group"
+                      >
+                        <span className="leading-snug pr-2">{prompt}</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 text-primary transition-all" />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              ))
-            )}
-            {loading && (
-              <div className="self-start px-4 py-3 bg-surface-secondary rounded-2xl rounded-tl-sm flex items-center gap-1.5 h-11 border border-border">
-                <div className="w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0ms' }} />
-                <div className="w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '150ms' }} />
-                <div className="w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </div>
-
-          {/* Input & Prompt Suggestions Bar */}
-          <div className="p-4 bg-surface-secondary/40 border-t border-border flex flex-col gap-3">
-            {messages.length === 0 && (
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
-                {suggestions.map((s, i) => (
-                  <button
-                    key={i}
-                    onClick={() => handleSend(s)}
-                    className="whitespace-nowrap px-3.5 py-1.5 bg-surface hover:bg-surface-secondary text-foreground text-xs rounded-full transition-colors border border-border font-medium shadow-2xs flex items-center gap-1"
+              ) : (
+                messages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={cn(
+                      'flex items-start gap-3',
+                      message.role === 'user' ? 'justify-end' : 'justify-start'
+                    )}
                   >
-                    <span>{s}</span>
-                    <ArrowRight className="w-3 h-3 text-muted" />
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="flex gap-2 relative">
-              <Input
-                placeholder={explainWithLlm ? "Ask a question (plain language synthesis enabled)..." : "Search exact report excerpts (FAISS verifiable retrieval)..."}
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSend()}
-                className="flex-1 pr-12 rounded-xl text-xs sm:text-sm bg-surface"
-              />
-              <Button
-                onClick={() => handleSend()}
-                disabled={!input.trim() || loading}
-                className="absolute right-1 top-1 bottom-1 h-auto rounded-lg px-3.5"
-                size="sm"
-              >
-                <Send className="w-4 h-4" />
-              </Button>
+                    {message.role === 'assistant' && (
+                      <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 mt-0.5">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                    )}
+
+                    <div
+                      className={cn(
+                        'max-w-[85%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed space-y-2',
+                        message.role === 'user'
+                          ? 'bg-primary text-primary-foreground font-medium'
+                          : 'bg-surface border border-border text-foreground shadow-xs'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold opacity-75 mb-1">
+                        <span>{message.role === 'user' ? 'You' : 'NWIS Assistant'}</span>
+                        {message.llm_explained && (
+                          <Badge variant="info" size="sm" className="text-[10px]">
+                            Synthesized
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="whitespace-pre-wrap">{message.content}</div>
+
+                      {message.sources && message.sources.length > 0 && (
+                        <div className="pt-2 border-t border-border/60 flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] text-muted font-mono font-semibold uppercase">
+                            Sources:
+                          </span>
+                          {message.sources.map((src, i) => (
+                            <span
+                              key={i}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono bg-surface-secondary border border-border text-muted"
+                            >
+                              <FileText className="w-2.5 h-2.5 text-primary" />
+                              {src}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {message.role === 'user' && (
+                      <div className="w-8 h-8 rounded-xl bg-surface border border-border flex items-center justify-center text-muted shrink-0 mt-0.5">
+                        <User className="w-4 h-4" />
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+
+              {loading && (
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                    <Sparkles className="w-4 h-4 animate-spin" />
+                  </div>
+                  <div className="p-4 rounded-2xl bg-surface border border-border text-xs text-muted flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+                    <span>Traversing knowledge graph & retrieving offset records...</span>
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <Alert variant="danger" title="Assistant Query Failed" onDismiss={() => setError(null)}>
+                  {error}
+                </Alert>
+              )}
+
+              <div ref={bottomRef} />
             </div>
-          </div>
+
+            {/* Input Composer Bar */}
+            <div className="p-4 border-t border-border bg-surface flex flex-col gap-2">
+              <div className="relative flex items-end gap-2">
+                <textarea
+                  id="nwis-chat-input"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendMessage();
+                    }
+                  }}
+                  placeholder="Ask about events, formations, wellbores, or mud weight recommendations... (Enter to send)"
+                  rows={2}
+                  className="w-full resize-none p-3 pr-12 rounded-xl bg-surface-secondary border border-border text-xs sm:text-sm text-foreground placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => void sendMessage()}
+                  disabled={!input.trim() || loading}
+                  className="absolute right-2 bottom-2 h-9 w-9 p-0 flex items-center justify-center rounded-lg shadow-xs"
+                >
+                  <Send className="w-4 h-4" />
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-muted font-mono">
+                <span className="flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                  Verified against indexed offset logs
+                </span>
+                <span>Press Enter ↵ to send</span>
+              </div>
+            </div>
+          </CardBody>
+        </Card>
+
+        {/* Evidence & Context Panels (5 cols) */}
+        <div className="lg:col-span-5 flex flex-col gap-6">
+          {/* Spatial Scope Card (if active) */}
+          {showScope && (
+            <Card>
+              <CardHeader
+                title="Corridor Scope Constraints"
+                subtitle="Filter graph retrieval by coordinates and radius."
+                action={
+                  <Badge variant="info">Scoped</Badge>
+                }
+              />
+              <CardBody className="p-5 pt-0 space-y-3">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <Input label="Latitude" value={lat} onChange={(e) => setLat(e.target.value)} />
+                  <Input label="Longitude" value={lon} onChange={(e) => setLon(e.target.value)} />
+                  <Input label="Radius (km)" value={radius} onChange={(e) => setRadius(e.target.value)} />
+                </div>
+              </CardBody>
+            </Card>
+          )}
+
+          {/* Evidence Behind the Answer */}
+          <Card className="flex-1">
+            <CardHeader
+              title="Evidence Behind Answer"
+              subtitle="Verifiable excerpts retrieved from drilling logs and completion reports."
+              action={
+                lastAnswer?.excerpts?.length ? (
+                  <Badge variant="success">
+                    {lastAnswer.excerpts.length} Citation{lastAnswer.excerpts.length > 1 ? 's' : ''}
+                  </Badge>
+                ) : undefined
+              }
+            />
+            <CardBody className="p-5 pt-0">
+              {lastAnswer?.excerpts && lastAnswer.excerpts.length > 0 ? (
+                <div className="space-y-3 max-h-[460px] overflow-y-auto">
+                  {lastAnswer.excerpts.map((excerpt, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-surface-secondary border border-border space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-foreground font-mono truncate">
+                          {excerpt.source_label || excerpt.well_id || excerpt.source_file || 'Offset Log'}
+                        </span>
+                        {excerpt.similarity_distance !== undefined && (
+                          <Badge variant="neutral" size="sm" className="font-mono">
+                            Dist: {excerpt.similarity_distance.toFixed(3)}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <p className="text-muted leading-relaxed line-clamp-4">
+                        {excerpt.text}
+                      </p>
+
+                      <div className="flex items-center justify-between text-[11px] text-muted pt-1 border-t border-border/50">
+                        {excerpt.source_pages?.length ? (
+                          <span className="font-mono">Pages: {excerpt.source_pages.join(', ')}</span>
+                        ) : (
+                          <span />
+                        )}
+                        {excerpt.source_type && (
+                          <span className="capitalize">{excerpt.source_type}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  title="No Evidence Excerpts"
+                  description="When you submit a query, the supporting citations and geomechanical excerpts will display here."
+                  icon={<BookOpen className="w-8 h-8 text-muted" />}
+                />
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Knowledge Graph Posture */}
+          <Card>
+            <CardBody className="p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Graph Linkage:</span>
+                <span className="text-emerald-500 font-mono font-medium">Active (Neo4j)</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Vector Store:</span>
+                <span className="text-primary font-mono font-medium">FAISS 384-dim</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-foreground">Model Synthesis:</span>
+                <span className="text-purple-500 font-mono font-medium">
+                  {explain ? 'Enabled (Full reasoning)' : 'Disabled (Raw passages)'}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-border">
+                <Link
+                  href="/knowledge"
+                  className="inline-flex items-center gap-1.5 text-primary hover:underline font-medium"
+                >
+                  <span>Explore full incident knowledge repository</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </CardBody>
+          </Card>
         </div>
-      )}
+      </div>
     </ContentLayout>
   );
 }
 
 export default function ChatPage() {
   return (
-    <React.Suspense fallback={null}>
-      <ChatContent />
-    </React.Suspense>
+    <Suspense
+      fallback={
+        <div className="min-h-[500px] flex items-center justify-center">
+          <RefreshCw className="w-6 h-6 animate-spin text-primary" />
+        </div>
+      }
+    >
+      <IntelligenceChat />
+    </Suspense>
   );
 }

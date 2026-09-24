@@ -43,6 +43,7 @@ export default function IngestPage() {
   const [previewMode, setPreviewMode] = useState(true);
   const [validationResult, setValidationResult] = useState<IngestValidateResponse | null>(null);
   const [stagedFile, setStagedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchHistory = useCallback(async () => {
@@ -84,9 +85,7 @@ export default function IngestPage() {
     if (!uploading) fileInputRef.current?.click();
   };
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const processFile = async (file: File) => {
     setUploading(true);
     setPipelineStatus(null);
     setDocId(null);
@@ -118,6 +117,11 @@ export default function IngestPage() {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) await processFile(file);
   };
 
   const handleConfirmIngest = async () => {
@@ -202,10 +206,30 @@ export default function IngestPage() {
               {/* Upload Dropzone */}
               <div
                 onClick={handleUploadClick}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!uploading) setIsDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDragging(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDragging(false);
+                  if (uploading) return;
+                  const droppedFile = e.dataTransfer.files?.[0];
+                  if (droppedFile) void processFile(droppedFile);
+                }}
                 className={cn(
-                  "border-2 border-dashed rounded-2xl flex flex-col items-center justify-center p-10 cursor-pointer transition-all text-center",
+                  "border-2 border-dashed rounded-2xl flex flex-col items-center justify-center p-10 cursor-pointer transition-all text-center select-none",
                   uploading
                     ? "border-primary/50 bg-primary/5 cursor-not-allowed"
+                    : isDragging
+                    ? "border-primary bg-primary/10 ring-4 ring-primary/20 scale-[1.01]"
                     : "border-border hover:border-primary/60 hover:bg-surface-secondary/40"
                 )}
               >
