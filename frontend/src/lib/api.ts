@@ -14,6 +14,8 @@ import type {
   RAGSearchRequest, RAGSearchResponse, IngestValidateResponse,
   RecommendationRequest, RecommendationResponse,
   DemoState, DemoStepRequest, DemoActionRequest,
+  CorrelationDrillingParametersResponse, WellDrillingParameters,
+  FormationRisksResponse, FormationRiskRecord,
 } from './types';
 
 
@@ -118,6 +120,43 @@ export async function getWellCorrelation(
   lat: number, lon: number, radius_km: number,
 ): Promise<CorrelationResponse> {
   return request(`/wells/correlation?lat=${lat}&lon=${lon}&radius_km=${radius_km}`);
+}
+
+export async function getWellDrillingParameters(
+  wellId: string,
+  step_m: number = 25,
+): Promise<WellDrillingParameters> {
+  return request(`/wells/${encodeURIComponent(wellId)}/drilling_parameters?step_m=${step_m}`);
+}
+
+export async function getCorrelationDrillingParameters(params?: {
+  well_ids?: string;
+  lat?: number;
+  lon?: number;
+  radius_km?: number;
+  step_m?: number;
+}): Promise<CorrelationDrillingParametersResponse> {
+  const qs = new URLSearchParams();
+  if (params?.well_ids) qs.set('well_ids', params.well_ids);
+  if (params?.lat !== undefined) qs.set('lat', String(params.lat));
+  if (params?.lon !== undefined) qs.set('lon', String(params.lon));
+  if (params?.radius_km !== undefined) qs.set('radius_km', String(params.radius_km));
+  if (params?.step_m !== undefined) qs.set('step_m', String(params.step_m));
+  return request(`/wells/correlation/drilling_parameters?${qs}`);
+}
+
+export async function getFormationRisks(params?: {
+  lat?: number;
+  lon?: number;
+  radius_km?: number;
+  well_ids?: string;
+}): Promise<FormationRisksResponse> {
+  const qs = new URLSearchParams();
+  if (params?.lat !== undefined) qs.set('lat', String(params.lat));
+  if (params?.lon !== undefined) qs.set('lon', String(params.lon));
+  if (params?.radius_km !== undefined) qs.set('radius_km', String(params.radius_km));
+  if (params?.well_ids) qs.set('well_ids', params.well_ids);
+  return request(`/wells/correlation/formation_risks?${qs}`);
 }
 
 // ── Knowledge Repository ──

@@ -15,8 +15,9 @@ import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { getWellById, browseKnowledge, getWellLogs } from '@/lib/api';
-import type { CorrelationWell, KnowledgeRecord, WellLogsResponse } from '@/lib/types';
+import { getWellById, browseKnowledge, getWellLogs, getWellDrillingParameters } from '@/lib/api';
+import type { CorrelationWell, KnowledgeRecord, WellLogsResponse, WellDrillingParameters } from '@/lib/types';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { WellLogTrackView } from '@/components/domain/WellLogTrackView';
 import { lithologyColor } from '@/lib/utils';
 
@@ -53,6 +54,8 @@ export default function WellDetailsPage() {
   const [well, setWell] = useState<CorrelationWell | null>(null);
   const [knowledgeRecords, setKnowledgeRecords] = useState<KnowledgeRecord[]>([]);
   const [logsData, setLogsData] = useState<WellLogsResponse | null>(null);
+  const [drillingData, setDrillingData] = useState<WellDrillingParameters | null>(null);
+  const [selectedDrillMetric, setSelectedDrillMetric] = useState<'rop_m_hr' | 'wob_kn' | 'rpm' | 'torque_kn_m' | 'mud_weight_ppg' | 'standpipe_pressure_bar'>('rop_m_hr');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,10 +66,11 @@ export default function WellDetailsPage() {
 
     try {
       // Fetch well details directly by ID + knowledge records + wireline logs in parallel
-      const [wellRes, knowledgeRes, logsRes] = await Promise.allSettled([
+      const [wellRes, knowledgeRes, logsRes, drillRes] = await Promise.allSettled([
         getWellById(decodedWellId),
         browseKnowledge({ well_id: decodedWellId, limit: 50 }),
         getWellLogs(decodedWellId),
+        getWellDrillingParameters(decodedWellId),
       ]);
 
       if (knowledgeRes.status === 'fulfilled' && knowledgeRes.value?.records) {
@@ -79,6 +83,12 @@ export default function WellDetailsPage() {
         setLogsData(logsRes.value);
       } else {
         setLogsData(null);
+      }
+
+      if (drillRes.status === 'fulfilled' && drillRes.value) {
+        setDrillingData(drillRes.value);
+      } else {
+        setDrillingData(null);
       }
 
 
@@ -273,6 +283,7 @@ export default function WellDetailsPage() {
           <TabsTrigger value="overview">Overview & Casing</TabsTrigger>
           <TabsTrigger value="formations">Stratigraphy ({formationCount})</TabsTrigger>
           <TabsTrigger value="logs">Well Logs ({logsData?.log_count || 0})</TabsTrigger>
+          <TabsTrigger value="drilling">Drilling Parameters ({drillingData?.parameters?.length || 0})</TabsTrigger>
           <TabsTrigger value="events">Events Timeline ({eventCount})</TabsTrigger>
           <TabsTrigger value="lessons">Lessons Learned ({knowledgeRecords.length})</TabsTrigger>
         </TabsList>

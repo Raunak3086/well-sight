@@ -153,6 +153,62 @@ export interface CorrelationResponse {
   well_count: number;
 }
 
+export interface DrillingParameterPoint {
+  depth_m: number;
+  rop_m_hr: number;
+  wob_kn: number;
+  rpm: number;
+  torque_kn_m: number;
+  flow_rate_lpm: number;
+  standpipe_pressure_bar: number;
+  mud_weight_ppg: number;
+  formation: string;
+  lithology: string;
+}
+
+export interface WellDrillingParameters {
+  well_id: string;
+  well_name: string;
+  total_depth_m: number;
+  parameters: DrillingParameterPoint[];
+}
+
+export interface CorrelationDrillingParametersResponse {
+  well_count: number;
+  wells: WellDrillingParameters[];
+}
+
+export interface FormationRiskRecord {
+  formation_name: string;
+  lithology: string;
+  wells_penetrated: number;
+  avg_top_depth_m: number;
+  avg_base_depth_m: number;
+  avg_thickness_m: number;
+  kick_count: number;
+  loss_count: number;
+  stuck_pipe_count: number;
+  total_events: number;
+  total_npt_hours: number;
+  risk_score: number;
+  risk_level: 'Critical' | 'High' | 'Medium' | 'Low';
+  primary_hazard: string;
+  recommended_mitigation: string;
+  incident_samples?: Array<{
+    well_id: string;
+    well_name: string;
+    type: string;
+    depth_m: number;
+    npt_hours: number;
+    description: string;
+  }>;
+}
+
+export interface FormationRisksResponse {
+  total_formations: number;
+  formations: FormationRiskRecord[];
+}
+
 // ── Knowledge Types ──
 export interface KnowledgeRecord {
   well_id: string;
