@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ContentLayout } from '@/components/layout/ContentLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
@@ -11,6 +11,16 @@ import { generateReport, assessLocation } from '@/lib/api';
 import { FileDown, FileText, CheckCircle2, Loader2, Calendar } from 'lucide-react';
 import type { LocationAssessment } from '@/lib/types';
 
+interface ReportHistoryItem {
+  id: string;
+  title: string;
+  date: string;
+  lat: number;
+  lon: number;
+  radius: number;
+  depth: number;
+}
+
 export default function ReportsPage() {
   const [lat, setLat] = useState('27.4728');
   const [lon, setLon] = useState('94.912');
@@ -19,6 +29,34 @@ export default function ReportsPage() {
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<LocationAssessment | null>(null);
+  const [recentReports, setRecentReports] = useState<ReportHistoryItem[]>([]);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('nwis_recent_reports');
+      if (stored) {
+        setRecentReports(JSON.parse(stored));
+      }
+    } catch (e) {
+      console.error('Failed to load recent reports', e);
+    }
+  }, []);
+
+  const saveToHistory = (params: {lat: number, lon: number, radius_km: number, total_depth: number}) => {
+    const newItem: ReportHistoryItem = {
+      id: Math.random().toString(36).substring(2, 9),
+      title: `Pre-Drill Report (${params.lat.toFixed(2)}, ${params.lon.toFixed(2)})`,
+      date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+      lat: params.lat,
+      lon: params.lon,
+      radius: params.radius_km,
+      depth: params.total_depth
+    };
+    
+    const updated = [newItem, ...recentReports].slice(0, 10);
+    setRecentReports(updated);
+    localStorage.setItem('nwis_recent_reports', JSON.stringify(updated));
+  };
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -36,12 +74,26 @@ export default function ReportsPage() {
         generateReport(params),
       ]);
       setAssessment(assessData);
+      saveToHistory(params);
     } catch (e: any) {
       const msg = e?.message || 'Failed to generate report. Please verify connection and parameters.';
       setGenerateError(msg);
       console.error('Report generation error:', e);
     } finally {
       setGenerating(false);
+    }
+  };
+  
+  const handleDownloadHistorical = async (item: ReportHistoryItem) => {
+    try {
+      await generateReport({
+        lat: item.lat,
+        lon: item.lon,
+        radius_km: item.radius,
+        total_depth: item.depth
+      });
+    } catch (e) {
+      console.error('Failed to regenerate report', e);
     }
   };
 
@@ -129,26 +181,33 @@ export default function ReportsPage() {
           <Card className="h-full">
             <CardHeader title="Recent Reports" subtitle="Previously generated documents" />
             <CardBody className="p-0">
-              <div className="divide-y divide-default-border">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="p-4 flex items-start justify-between hover:bg-slate-50 transition-colors group cursor-pointer">
-                    <div className="flex gap-3">
-                      <div className="mt-0.5 p-2 bg-blue-50 text-primary rounded-lg">
-                        <FileText className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">Zechstein Pre-Drill Risk Assessment</h4>
-                        <div className="flex items-center gap-2 mt-1 text-xs text-muted">
-                          <Calendar className="w-3 h-3" /> Sep {15 - i}, 2026
+              {recentReports.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                  No reports generated yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-default-border">
+                  {recentReports.map((item) => (
+                    <div key={item.id} className="p-4 flex items-start justify-between hover:bg-slate-50 transition-colors group cursor-pointer" onClick={() => handleDownloadHistorical(item)}>
+                      <div className="flex gap-3">
+                        <div className="mt-0.5 p-2 bg-blue-50 text-primary rounded-lg">
+                          <FileText className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-semibold text-heading group-hover:text-primary transition-colors">{item.title}</h4>
+                          <div className="flex items-center gap-2 mt-1 text-xs text-muted">
+                            <Calendar className="w-3 h-3" /> {item.date}
+                          </div>
                         </div>
                       </div>
+                      <Button variant="ghost" size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity">
+                        <FileDown className="w-4 h-4" />
+                      </Button>
                     </div>
-                    <Button variant="ghost" size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity">
-                      <FileDown className="w-4 h-4" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </CardBody>
           </Card>
         </div>

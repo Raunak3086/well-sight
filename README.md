@@ -233,7 +233,7 @@ Access the Next.js application at [http://localhost:3000](http://localhost:3000)
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model identifier for cloud extraction and chat. |
 | `NEO4J_URI` | `bolt://localhost:7687` | Bolt protocol connection URI for the Neo4j instance. |
 | `NEO4J_USER` | `neo4j` | Database username for Neo4j. |
-| `NEO4J_PASSWORD` | `password` | Database password for Neo4j. |
+| `NEO4J_PASSWORD` | `password123` | Database password for Neo4j. |
 | `NEO4J_CONNECTION_TIMEOUT` | `5` | Neo4j driver timeout in seconds. |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence Transformer model name for vector embeddings. |
 | `HF_HUB_OFFLINE` | `0` | Set to `1` to enforce fully offline mode for HuggingFace embeddings. |

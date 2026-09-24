@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, MapPin, Activity, Database, 
-  MessageSquare, FileText, Upload, ChevronLeft, ChevronRight, Crosshair, Users
+  MessageSquare, FileText, Upload, ChevronLeft, ChevronRight, Crosshair, Users, BookOpen
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isAdmin } from '@/lib/auth';
@@ -25,6 +25,7 @@ const OPERATIONS: NavItem[] = [
 
 const TOOLS: NavItem[] = [
   { name: 'Ask NWIS', href: '/chat', icon: MessageSquare },
+  { name: 'Knowledge Base', href: '/knowledge', icon: BookOpen },
   { name: 'Reports', href: '/reports', icon: FileText },
   { name: 'Ingest Docs', href: '/ingest', icon: Upload },
 ];
