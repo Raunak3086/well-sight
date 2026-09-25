@@ -160,8 +160,11 @@ class PressureEngine:
         df: pd.DataFrame,
         is_demo: bool = True,
         source_name: str = "Deterministic Pressure Fixture",
+        test_size: float = 0.20,
     ) -> Dict[str, Any]:
+        """Trains dual XGBoost regressors on pore pressure and fracture gradient with an 80/20 train/test split."""
         import xgboost as xgb
+        from sklearn.model_selection import train_test_split
         from sklearn.metrics import mean_absolute_error, r2_score
         from sklearn.model_selection import train_test_split
 
@@ -175,6 +178,10 @@ class PressureEngine:
             X, y_pp, y_fg, test_size=0.20, random_state=42
         )
 
+        X_train, X_test, y_pp_train, y_pp_test, y_fg_train, y_fg_test = train_test_split(
+            X, y_pp, y_fg, test_size=test_size, random_state=42
+        )
+
         reg_pp = xgb.XGBRegressor(n_estimators=80, max_depth=4, learning_rate=0.08, random_state=42)
         reg_pp.fit(X_train, y_pp_train)
         self.model_pp = reg_pp
@@ -183,6 +190,28 @@ class PressureEngine:
         reg_fg.fit(X_train, y_fg_train)
         self.model_fg = reg_fg
 
+<<<<<<< HEAD
+        # Evaluate on the 20% holdout test split
+        preds_pp_test = reg_pp.predict(X_test)
+        preds_fg_test = reg_fg.predict(X_test)
+
+        # In-sample train metrics for comparison
+        preds_pp_train = reg_pp.predict(X_train)
+        preds_fg_train = reg_fg.predict(X_train)
+
+        self.metrics = {
+            "mae_pp": round(float(mean_absolute_error(y_pp_test, preds_pp_test)), 4),
+            "r2_pp": round(float(r2_score(y_pp_test, preds_pp_test)), 4),
+            "mae_fg": round(float(mean_absolute_error(y_fg_test, preds_fg_test)), 4),
+            "r2_fg": round(float(r2_score(y_fg_test, preds_fg_test)), 4),
+            "train_mae_pp": round(float(mean_absolute_error(y_pp_train, preds_pp_train)), 4),
+            "train_r2_pp": round(float(r2_score(y_pp_train, preds_pp_train)), 4),
+            "train_mae_fg": round(float(mean_absolute_error(y_fg_train, preds_fg_train)), 4),
+            "train_r2_fg": round(float(r2_score(y_fg_train, preds_fg_train)), 4),
+            "test_split": test_size,
+            "n_train": len(X_train),
+            "n_test": len(X_test),
+=======
         train_preds_pp = reg_pp.predict(X_train)
         train_preds_fg = reg_fg.predict(X_train)
         preds_pp = reg_pp.predict(X_test)
@@ -198,9 +227,10 @@ class PressureEngine:
             "n_train": len(X_train),
             "n_test": len(X_test),
             "validation_method": "80/20 holdout",
+>>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
             "n_samples": len(df),
         }
-        logger.info("Pressure engine trained. Metrics: %s", self.metrics)
+        logger.info("Pressure engine trained (80/20 split). Holdout Test Metrics: %s", self.metrics)
         return self.metrics
 
     def predict(self, frame: Dict[str, Any]) -> PressurePredictionResult:

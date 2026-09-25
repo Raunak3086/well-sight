@@ -4,11 +4,9 @@ from pydantic import BaseModel
 import asyncio
 import json as json_module
 import os
-from pathlib import Path
-from dotenv import load_dotenv
-load_dotenv(Path(__file__).resolve().parent.parent / '.env')
 import shutil
 import time
+from pathlib import Path
 from uuid import uuid4
 from typing import List, Optional, Dict, Any, Union
 import logging
@@ -33,7 +31,7 @@ from recommendation import (
 )
 from geo.map_view import (generate_offset_map, get_nearby_well_ids,
                           compute_offset_stats, validate_location)
-from ml.train_rf import predict_risk, FEATURE_COLUMNS
+from ml.train_rf import predict_risk, train_risk_model, FEATURE_COLUMNS
 from ml.build_features import build_feature_table
 from ml.ensemble import predict_ensemble
 from reports.pdf_generator import generate_assessment_report
@@ -205,23 +203,16 @@ def _get_cors_origins() -> list[str]:
     return [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3002",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
-        "http://localhost:8501",
-        "http://127.0.0.1:8501",
     ]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_get_cors_origins(),
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Correlation-ID"],
 )
 
 # ── Security Headers & Observability Middleware (Stages 10 & 12) ─────────────
@@ -410,8 +401,12 @@ def pipeline_task(file_path: str, doc_id: str):
     set_pipeline_status(doc_id, {"status": "training", "stage": "Training Risk Model", "progress": 0.9})
     try:
         build_feature_table()
-        from ml.ensemble import train_ensemble
-        train_ensemble()
+        train_risk_model()
+        try:
+            from ml.ensemble import train_ensemble
+            train_ensemble()
+        except Exception as e:
+            logger.warning("[Pipeline] Ensemble training failed (non-fatal): %s", e)
     except Exception as e:
         logger.error("[Pipeline] FAILED at ML training stage: %s", e)
         set_pipeline_status(doc_id, {"status": "error", "stage": "Training Risk Model", "error": f"ML training failed: {e}", "progress": 0.9})

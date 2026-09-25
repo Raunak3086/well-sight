@@ -66,3 +66,10 @@ pnpm-debug.log*
 Thumbs.db
 desktop.ini
 
+
+# Data files
+data/force2020/train.zip
+data/force2020/train_raw_full.csv
+data/force2020/train.csv
+*.sqlite3-shm
+*.sqlite3-wal
