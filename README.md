@@ -1,21 +1,27 @@
-# eRTMAC-NWIS — Nearby Wells Intelligence System
+# Well-Sight — eRTMAC-NWIS
 
 > **AI-Powered Offset Well Knowledge and Decision Support Platform for Drilling Operations**  
-> **Problem Statement ID:** 26121 | **Organization:** Oil India Limited
+> **SIH 2026** · Problem Statement 26121 · Oil India Limited
 
 ---
 
 ## Overview
 
-In upstream oil and gas operations, drilling engineers routinely need to access and analyze historical well data, end-of-well reports (EOWR), daily drilling logs (DDR), and incident summaries scattered across thousands of legacy PDF files and tabular records. Manually reviewing these disparate, unstructured archives prior to spudding a new well is time-consuming, error-prone, and often leads to unmitigated drilling hazards such as stuck pipe, mud losses, formation kicks, and non-productive time (NPT).
+Drilling operations in geologically complex Indian basins face critical challenges due to fragmented institutional knowledge. Historical insights — mud losses, kicks, stuck pipe incidents, formation-specific risks, and remedial actions — are buried across thousands of Well Completion Reports (WCRs), Daily Drilling Reports (DDRs), and legacy PDF documents. Engineers spend hours manually searching historical records, relying on individual memory rather than data-driven intelligence.
 
-**eRTMAC-NWIS (Nearby Wells Intelligence System)** bridges this critical operational gap by transforming unstructured and semi-structured well documentation into an interactive, structured intelligence network. The platform extracts engineering entities into a **Neo4j Knowledge Graph**, indexes technical narratives into a high-performance **FAISS Vector Store** for Retrieval-Augmented Generation (RAG), visualizes offset wells and formation boundaries on interactive **Geospatial Maps**, and evaluates pre-drill drilling hazards via an **Ensemble Machine Learning Risk Model**.
+**Well-Sight (eRTMAC-NWIS)** bridges this operational gap by transforming unstructured drilling documentation into an interactive, AI-powered intelligence network. The platform:
 
-To meet strict data sovereignty and field deployment requirements in remote operating environments, NWIS is architected for **dual-mode deployment**: it can operate **100% on-premise and air-gapped** using local LLMs (via Ollama) and offline embeddings, or connect seamlessly to **enterprise cloud models** (via OpenAI).
+- **Extracts** engineering entities from PDFs/CSVs using LLMs + OCR into a **Neo4j Knowledge Graph**
+- **Indexes** technical narratives into a **FAISS + BM25 Hybrid RAG** system for sub-100ms evidence retrieval
+- **Predicts** drilling hazards via **10+ specialized ML models** (kick, loss, anomaly, stuck pipe, pressure, lithology)
+- **Streams** real-time telemetry with **ahead-of-bit corridor alerts** warning engineers *before* problems occur
+- **Recommends** evidence-backed mitigations from historical DDR records, API/IADC engineering SOPs, and ML predictions
+
+Architected for **dual-mode deployment**: runs 100% air-gapped on-premise using Ollama (Llama 3.1) or connects to enterprise cloud models (OpenAI GPT-4o).
 
 ---
 
-## Architecture Diagram
+## Architecture
 
 ```mermaid
 flowchart TD
@@ -26,48 +32,51 @@ flowchart TD
         B1 -->|"Tabular CSV"| C3["Pandas Ingestion Engine"]
     end
 
-    subgraph EXTRACTION["2. Semantic Extraction & Validation"]
+    subgraph EXTRACTION["2. LLM Extraction & Validation"]
         C1 --> D1["Raw JSON Payload"]
         C2 --> D1
         C3 --> D1
-        D1 --> E1["LLM Schema Extraction (Ollama / OpenAI)"]
-        E1 --> F1["Pydantic & JSON Schema Validation"]
+        D1 --> E1["LLM Schema Extraction<br/>(Ollama / OpenAI)"]
+        E1 --> F1["JSON Schema Validation"]
     end
 
-    subgraph STORAGE["3. Multi-Model Storage & Indexing"]
-        F1 --> G1[("Neo4j Knowledge Graph\n(Wells, Events, Formations, Equipment)")]
-        F1 --> G2[("FAISS Vector Index\n(all-MiniLM-L6-v2 Embeddings)")]
-        F1 --> G3[("ML Feature Store\n(20+ Engineered Features)")]
+    subgraph STORAGE["3. Multi-Model Storage"]
+        F1 --> G1[("Neo4j Knowledge Graph<br/>(Wells, Events, Formations,<br/>Casings, Equipment)")]
+        F1 --> G2[("FAISS Vector Index<br/>(384-d MiniLM-L6-v2)")]
+        F1 --> G3[("BM25 Lexical Index")]
+        G1 --> G4["Offset Edge Calculator<br/>(Haversine Distance)"]
     end
 
-    subgraph ML_PIPELINE["4. Predictive Risk Modeling"]
-        G3 --> H1["Model Training Pipeline"]
-        H1 --> H2["Random Forest Classifier"]
-        H1 --> H3["XGBoost Classifier"]
-        H2 --> H4["Risk Ensemble Engine\n(3-Tier Classification)"]
-        H3 --> H4
+    subgraph ML_ENGINE["4. ML Prediction Engine"]
+        G1 --> H1["Feature Engineering<br/>(24 Graph-Derived Features)"]
+        H1 --> H2["Risk Ensemble<br/>(RF + XGBoost)"]
+        T1["Real-Time Telemetry"] --> H3["Kick Detector (PCA + XGB)"]
+        T1 --> H4["Loss Classifier (5-Class XGB)"]
+        T1 --> H5["Anomaly Detector (IsolationForest)"]
+        T1 --> H6["Pressure Engine (Eaton + XGB)"]
+        T1 --> H7["Stuck Pipe Index (4-Pillar)"]
+        T1 --> H8["Lithology Classifier (LGBM/XGB)"]
     end
 
-    subgraph CORE_API["5. Application Backend (FastAPI)"]
-        G1 --> I1["FastAPI Backend Services"]
-        G2 --> I1
-        H4 --> I1
-        I1 --> J1["RAG Chat & Q&A Service"]
-        I1 --> J2["Geospatial & Offset Well Correlator"]
-        I1 --> J3["Real-Time Drilling Simulator & Alert Engine"]
-        I1 --> J4["Automated PDF Report Generator"]
-        I1 --> J5["JWT Authentication & RBAC"]
+    subgraph RETRIEVAL["5. Hybrid RAG"]
+        G2 --> I1["Score Fusion<br/>(α·Dense + (1-α)·BM25)"]
+        G3 --> I1
+        I1 --> I2["Second-Stage Reranker"]
+        I2 --> I3["GraphRAG Context Expansion"]
+        G1 --> I3
     end
 
-    subgraph PRESENTATION["6. Client Frontends"]
-        J1 --> K1["Streamlit Dashboard (Interactive Demo & Analysis)"]
-        J2 --> K1
+    subgraph OUTPUT["6. Decision Support"]
+        I3 --> J1["3-Tier Recommendations<br/>(DDR Evidence + SOP + ML)"]
+        H2 --> J2["Operations Dashboard"]
+        H3 --> J3["Ahead-of-Bit Corridor Alerts"]
+        H5 --> J4["Real-Time Telemetry Stream<br/>(WebSocket / SSE)"]
+        J1 --> J5["PDF Assessment Report"]
+        J2 --> K1["Next.js 15 Web App"]
         J3 --> K1
         J4 --> K1
-        J1 --> K2["Next.js 15 Production UI (React 19 + Tailwind CSS)"]
-        J2 --> K2
-        J3 --> K2
-        J4 --> K2
+        J5 --> K1
+        J2 --> K2["Streamlit Workbench"]
     end
 ```
 
@@ -75,17 +84,47 @@ flowchart TD
 
 ## Key Features
 
-- **Multi-Format Document Ingestion:** Automatically ingests digital PDFs, scanned documents (OCR-processed with PaddleOCR and pdf2image), and structured CSV files.
-- **Schema-Validated LLM Extraction:** Parses unstructured drilling narratives into normalized, schema-validated JSON containing well headers, lithology tops, casing schemes, equipment records, and incident histories.
-- **Neo4j Knowledge Graph:** Models relationships across `Well`, `Formation`, `DrillingEvent`, `Equipment`, and `Casing` entities, with dynamic geospatial offset distance edges calculated between wells.
-- **Location-Scoped FAISS Semantic RAG:** Context-aware Q&A search over lessons learned, drilling problems, and operational summaries filtered by spatial proximity and target formations.
-- **Geospatial Offset Well Mapping:** Interactive Folium and Leaflet.js maps displaying nearby offset wells, event markers (kicks, losses, stuck pipe), and formation depth correlations.
-- **ML Pre-Drill Risk Prediction:** Machine learning ensemble (Random Forest + XGBoost) trained on 20+ historical features to predict drilling risk probabilities.
-- **3-Tier Risk Classification:** Clear categorizations (`Low`, `Medium`, `High`) paired with transparent risk-factor breakdowns and mitigation recommendations.
-- **Real-Time Drilling Simulator & Alerts:** WebSocket and SSE-powered drilling telemetry simulator with an integrated threshold alert engine for dynamic kick/loss detection.
-- **Automated PDF Assessment Reports:** Generates comprehensive, downloadable engineering risk assessment reports using ReportLab.
-- **Enterprise Security & Role-Based Access:** JWT-based authentication with distinct role permissions (`admin`, `engineer`, `viewer`).
-- **Dual Frontend Interfaces:** Includes both a rapid-prototyping **Streamlit** dashboard and a modern, production-ready **Next.js 15** web application.
+### Document Intelligence
+- **Multi-Format Ingestion** — Digital PDFs (pdfplumber), scanned documents (PaddleOCR), and CSV datasets
+- **LLM Schema Extraction** — Parallel chunked extraction with JSON schema validation and retry feedback loops
+- **DDR Validation Engine** — Per-event confidence scoring with domain validation warnings
+
+### Knowledge Graph & Search
+- **Neo4j Knowledge Graph** — Wells, Formations, Events, Casings, Equipment with Haversine-based `:OFFSET_OF` spatial edges
+- **Hybrid RAG Retrieval** — FAISS dense vectors + BM25 lexical scoring + Neo4j GraphRAG multi-hop expansion
+- **Sub-100ms Evidence Retrieval** — Knowledge search runs entirely without LLM at query time; LLM explanation is optional
+
+### Predictive ML Engine (10+ Models)
+| Model | Algorithm | Prediction |
+|-------|-----------|------------|
+| **Risk Classifier** | Random Forest (200 trees) + XGBoost ensemble | 3-tier risk category + NPT hours |
+| **Kick Detector** | PCA (k=5) + XGBoost | Kick probability + influx indicators |
+| **Lost Circulation** | 5-class XGBoost (`multi:softprob`) | Severity: None → Seepage → Partial → Severe → Total |
+| **Anomaly Detector** | Isolation Forest + sigmoid calibration | Anomaly score [0,1] + deviation flags |
+| **Stuck Pipe Risk** | 4-pillar engineering index | Mechanical + Differential + Pack-off + Offset Proximity |
+| **Pressure Engine** | Eaton equations + dual XGBoost regressors | Pore pressure, fracture gradient, kick/trip/frac margins |
+| **Lithology Classifier** | LightGBM → XGBoost → RF fallback | 12-class FORCE 2020 lithology prediction |
+| **SHAP Explainability** | TreeExplainer | Per-feature attribution for all tree-based models |
+
+### Real-Time Operations
+- **Synthetic Simulator** — Formation-aware telemetry generation with sensor noise profiles
+- **Historical Replay** — Volve dataset replayer with seek, pause, resume, and speed control (0.25x–10x)
+- **WebSocket + SSE Streaming** — Full-duplex broadcast with per-client backpressure and 30s heartbeat pings
+- **Alert Engine** — Rule-based + baseline proximity alerts with audit-logged acknowledgement
+- **Ahead-of-Bit Corridor** — 100m depth window scanning for upcoming stratigraphic hazards from offset data
+
+### Recommendation Engine
+- **3-Tier Grounded Advisories** — `[HISTORICAL DDR EVIDENCE]` → `[ENGINEERING SOP]` → `[ML PREDICTIVE GUIDANCE]`
+- **6-Pillar Ranking** — Formation similarity, depth proximity, well similarity, hazard matching, historical success, evidence confidence
+- **Safety Guardrails** — Prompt injection defense, autonomous command prohibition, mandatory well-control escalation
+- **Human-in-the-Loop** — Strictly decision support; AI advises, engineer decides
+
+### Security & Observability
+- **JWT Authentication** (HS256, 24h expiry) with bcrypt password hashing
+- **3-Tier RBAC** — `admin`, `engineer`, `analyst` enforced per-endpoint
+- **Sliding-Window Rate Limiting** — Per IP+route (login: 10/min, expensive: 30/min, ingest: 15/min)
+- **Tamper-Evident Audit Trail** — SQLite logging with automatic PII/credential scrubbing
+- **Correlation ID Tracing** — UUID per request with p50/p99 latency metrics
 
 ---
 
@@ -93,19 +132,19 @@ flowchart TD
 
 | Layer | Technology | Purpose |
 | :--- | :--- | :--- |
-| **Production Frontend** | Next.js 15, React 19, Tailwind CSS | High-performance, responsive web application for drilling engineers |
-| **Rapid UI / Demo** | Streamlit | Fast exploration and operational demo interface |
-| **API Backend** | FastAPI, Uvicorn | High-throughput async REST & WebSocket API backend |
-| **LLM Inference** | OpenAI (GPT-4o-mini) / Ollama (Llama 3.1) | Hybrid cloud / fully on-premise structured entity extraction and RAG |
-| **OCR Engine** | PaddleOCR, pdf2image | OCR text and table extraction from scanned drilling logs |
-| **PDF Extraction** | pdfplumber | Digital PDF parsing and layout extraction |
-| **Knowledge Graph** | Neo4j, Cypher | Graph database modeling wells, formations, events, and spatial edges |
-| **Vector Search** | FAISS, Sentence Transformers (`all-MiniLM-L6-v2`) | High-speed dense vector search for semantic retrieval |
-| **Machine Learning** | scikit-learn (Random Forest), XGBoost | Pre-drill hazard prediction, ensemble scoring, and feature attribution |
-| **Geospatial Engine** | Folium, Leaflet.js | Interactive mapping of proposed and offset well trajectories |
-| **Security & Auth** | PyJWT | Stateless JSON Web Token authentication with role-based permissions |
-| **Report Generation** | ReportLab | Programmatic generation of engineering PDF risk assessment dossiers |
-| **Data Validation** | Pydantic v2, JSON Schema | Strict schema validation and serialization for API and LLM outputs |
+| **Production Frontend** | Next.js 15, React 19, TypeScript, Tailwind CSS | 12-route enterprise web application |
+| **Demo UI** | Streamlit | 3-tab operator workbench for rapid demos |
+| **API Backend** | FastAPI, Uvicorn, Pydantic v2 | 68 REST + WebSocket + SSE endpoints |
+| **Knowledge Graph** | Neo4j 5.18 Community (APOC) | Graph DB for wells, formations, events, spatial edges |
+| **Vector Search** | FAISS (FlatL2, 384-d), SentenceTransformers | Dense semantic retrieval (`all-MiniLM-L6-v2`) |
+| **Lexical Search** | BM25 (Okapi) | Keyword-based retrieval and hybrid score fusion |
+| **ML / Data Science** | scikit-learn, XGBoost, LightGBM, SHAP | 10+ hazard prediction models with explainability |
+| **LLM Integration** | Ollama (Llama 3.1) / OpenAI (GPT-4o-mini) | Document extraction (ingestion-time only) |
+| **Document Ingestion** | pdfplumber, PaddleOCR, pdf2image | Multi-format PDF/CSV parsing with OCR |
+| **Geospatial** | Folium, Leaflet.js, Haversine | Interactive maps and spatial proximity calculations |
+| **Auth & Security** | PyJWT, bcrypt | JWT tokens, RBAC, rate limiting, audit logging |
+| **Reporting** | ReportLab | Automated PDF risk assessment report generation |
+| **Containerization** | Docker, Docker Compose | 3-service production deployment (Neo4j + FastAPI + Next.js) |
 
 ---
 
@@ -113,167 +152,198 @@ flowchart TD
 
 ```
 well-sight/
-├── api/              # FastAPI backend (endpoints, background pipeline, job store)
-├── app/              # Streamlit interactive user interface & dashboard
-├── auth/             # JWT authentication, role-based access control, and user store
-├── bootstrap.py      # One-shot end-to-end initialization & ingestion pipeline runner
-├── data/             # Data storage (raw uploads, structured JSONs, models, vector index)
-├── extraction/       # LLM-based structured data extraction & schema definitions
-├── frontend/         # Next.js 15 React production frontend application
-├── geo/              # Geospatial analysis, offset distance calculations & Folium maps
-├── graph/            # Neo4j knowledge graph loader, schema indexers & offset edges
-├── ingestion/        # Document ingestion router (digital PDF, OCR, CSV)
-├── ml/               # Feature engineering, Random Forest, XGBoost & ensemble models
-├── realtime/         # Real-time drilling telemetry simulator & proactive alert engine
-├── reports/          # Programmatic PDF risk assessment report generator (ReportLab)
-├── search/           # FAISS semantic search indexer, embedder & RAG retriever
-├── tests/            # Automated test suite (unit and integration tests)
-└── utils/            # Shared LLM client utility & configuration helpers
+├── api/                # FastAPI backend (68 endpoints, middleware, job store, rate limiter, metrics)
+├── app/                # Streamlit interactive workbench (3-tab layout)
+├── auth/               # JWT authentication, RBAC, user store, tamper-evident audit trail
+├── bootstrap.py        # One-shot 6-stage initialization pipeline runner
+├── data/               # Storage (raw uploads, structured JSONs, models, FAISS index, SQLite DBs)
+├── demo/               # SIH presentation 10-step deterministic state machine
+├── docker-compose.yml  # 3-container production deployment (Neo4j + Backend + Frontend)
+├── Dockerfile          # Multi-stage production backend container
+├── extraction/         # LLM-based extraction, JSON schema, DDR validator
+├── frontend/           # Next.js 15 production web app (12 routes, 60+ components)
+├── geo/                # Geospatial analysis, Haversine calculations, Folium map generation
+├── graph/              # Neo4j graph loader, schema constraints, offset edges, GraphRAG
+├── ingestion/          # Document ingestion router (digital PDF, OCR, CSV)
+├── ml/                 # ML models (kick, loss, anomaly, pressure, stuck pipe, lithology, ensemble)
+│   ├── anomaly/        #   Isolation Forest anomaly detector
+│   ├── explainability/ #   SHAP TreeExplainer
+│   ├── kick/           #   PCA + XGBoost kick detector
+│   ├── lithology/      #   FORCE 2020 lithology classifier
+│   ├── lost_circulation/ # 5-class loss severity classifier
+│   ├── pressure/       #   Eaton + XGBoost pressure engine
+│   └── stuck_pipe/     #   4-pillar stuck pipe risk index
+├── realtime/           # Telemetry simulator, Volve replayer, WebSocket broadcaster, alert engine
+├── recommendation/     # 3-tier recommendation engine (DDR evidence + SOP rules + ML guidance)
+├── reports/            # PDF risk assessment report generator (ReportLab)
+├── risk/               # Central multi-hazard risk evaluation engine
+├── search/             # FAISS index, BM25, embeddings, hybrid retriever, reranker
+├── similarity/         # 6-pillar multi-dimensional well similarity ranking
+├── tests/              # 374 test cases across 28 test scripts
+└── utils/              # LLM client, oilfield unit conversions, configuration helpers
 ```
 
 ---
 
-## 7-Step Data Flow Pipeline
-
-The end-to-end data ingestion and modeling pipeline (`bootstrap.py`) processes raw documents through seven automated stages:
+## Data Pipeline (6 Stages)
 
 ```
-[Raw Files] ──> [1. Ingest] ──> [2. LLM Extract] ──> [3. Graph Load] ──> [4. Offset Edges]
-                                                                                  │
-[Trained Models] <── [7. Train ML] <── [6. Features] <── [5. FAISS Index] <───────┘
+[Raw Files] ──> [1. Parse] ──> [2. LLM Extract] ──> [3. Graph Load] ──> [4. FAISS Index]
+                                                                               │
+[Pipeline Complete] <── [6. Train ML] <── [5. Feature Engineering] <───────────┘
 ```
 
-1. **Smart Ingestion (OCR / PDF / CSV):** Inspects incoming files in `data/raw_uploads/`. Digital PDFs are parsed via `pdfplumber`, scanned documents are routed through `pdf2image` + `PaddleOCR`, and tabular datasets are ingested via Pandas.
-2. **LLM Schema-Validated Extraction:** Extracted text is fed to the configured LLM (Ollama Llama 3.1 or OpenAI) with a strict JSON schema to generate normalized well records.
-3. **Neo4j Knowledge Graph Loading:** Structured well entities, casing strings, formation intervals, equipment entries, and drilling events (kicks, losses, stuck pipe) are ingested into Neo4j.
-4. **Offset Edge Computation:** Calculates Haversine distances between all pairs of wells in the graph, linking wells within proximity thresholds via `:OFFSET_TO` edges.
-5. **FAISS Vector Index Building:** Chunks technical event narratives, formation summaries, and operational logs, computes dense embeddings (`all-MiniLM-L6-v2`), and builds the vector search index.
-6. **ML Feature Engineering:** Aggregates graph topology, historical incident metrics, formation depths, and offset statistics into a consolidated training feature table (`ml_features.csv`).
-7. **Ensemble Model Training:** Trains Random Forest and XGBoost classifiers against historical well outcomes and serializes the models to `data/models/`.
+| Stage | Progress | Operation |
+|-------|----------|-----------|
+| 1 | 10% | **Parse Document** — pdfplumber / PaddleOCR / CSV parser → `*_raw.json` |
+| 2 | 30% | **LLM Extraction** — Parallel chunked extraction with schema validation → `*_structured.json` |
+| 3 | 50% | **Load to Graph** — Neo4j node/edge creation + Haversine offset edge calculation |
+| 4 | 70% | **Build Vector Index** — Embed lessons & events into FAISS + BM25 indices |
+| 5 | 90% | **Feature Engineering + Train ML** — 24 graph features → RF + XGBoost ensemble training |
+| 6 | 100% | **Complete** — Status persisted to SQLite `JobStore` |
+
+---
+
+## Indian Basin Coverage
+
+| Basin | Key Formations | Fields | Pore Pressure |
+|-------|---------------|--------|---------------|
+| **Upper Assam** | Alluvium, Girujan Clay, Tipam Sandstone, Barail, Kopili Shale, Sylhet Limestone | Nahorkatiya, Moran, Lakwa, Geleki | 8.9–11.5 ppg |
+| **Assam-Arakan** | Surma, Bhuban, Bokabil, Barail | Tripura, Baramura, Rokhia | 9.5–13.8 ppg |
+| **Cambay** | Alluvium, Kalol, Kadi, Cambay Shale, Olpad | Ankleshwar, Kalol, Nawagam | 8.6–10.8 ppg |
+| **KG Basin** | Deltaic Sediments, Razole, Raghavapuram Shale, Golapalli | Razole, Narsapur, Tatipaka | 9.0–15.5 ppg |
 
 ---
 
 ## Setup Instructions
 
-### 1. Prerequisites
-- **Python:** 3.10 or higher
-- **Node.js:** v18+ (required only if running the Next.js frontend)
-- **Neo4j Database:** Neo4j Desktop or Docker container running on `bolt://localhost:7687`
-- **LLM Engine:** [Ollama](https://ollama.ai/) with `llama3.1` pulled (`ollama pull llama3.1`) **OR** a valid OpenAI API key.
+### Prerequisites
+- **Python** 3.10+
+- **Node.js** v18+ (for Next.js frontend)
+- **Neo4j** Desktop or Docker (`bolt://localhost:7687`)
+- **Ollama** with `llama3.1` (`ollama pull llama3.1`) **OR** OpenAI API key
 
-### 2. Clone the Repository
+### Quick Start
+
 ```bash
-git clone https://github.com/ashrith1932/well-sight.git
+# 1. Clone
+git clone https://github.com/Raunak3086/well-sight.git
 cd well-sight
-```
 
-### 3. Create and Activate a Virtual Environment
-```bash
-# Windows (PowerShell)
+# 2. Virtual environment
 python -m venv venv
-.\venv\Scripts\Activate.ps1
+.\venv\Scripts\Activate.ps1        # Windows
+# source venv/bin/activate          # Linux/macOS
 
-# Linux / macOS
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### 4. Install Python Dependencies
-```bash
+# 3. Install dependencies
 pip install -r requirements.txt
-```
 
-### 5. Configure Environment Variables
-Copy the template configuration and update your environment settings:
-```bash
-cp .env.example .env
-```
-Edit `.env` to specify your LLM provider (`ollama` or `openai`), Neo4j credentials, and model paths.
+# 4. Configure environment
+cp .env.example .env               # Edit with your Neo4j/LLM credentials
 
-### 6. Start Neo4j
-Ensure your Neo4j service is running and accessible at `bolt://localhost:7687`. Default credentials configured in `.env.example` are `neo4j` / `password`.
+# 5. Start Neo4j
+# Ensure Neo4j is running at bolt://localhost:7687
 
-### 7. Run the Bootstrap Pipeline
-Populate `data/raw_uploads/` with your initial well reports (PDF/CSV) and execute the pipeline:
-```bash
+# 6. Run bootstrap pipeline (ingest → extract → graph → index → train)
 python bootstrap.py
-```
 
-### 8. Start the FastAPI Backend
-```bash
+# 7. Start FastAPI backend
 uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
-```
-Interactive API documentation will be available at [http://localhost:8000/docs](http://localhost:8000/docs).
 
-### 9. Start the Streamlit Application
-In a separate terminal (with the virtual environment activated):
-```bash
+# 8. Start Next.js frontend (separate terminal)
+cd frontend && npm install && npm run dev
+
+# 9. (Optional) Streamlit demo UI
 streamlit run app/streamlit_app.py
 ```
-Access the Streamlit UI at [http://localhost:8501](http://localhost:8501).
 
-### 10. (Optional) Start the Next.js Production Frontend
+### Docker Deployment
+
 ```bash
-cd frontend
-npm install
-npm run dev
+docker-compose up --build
 ```
-Access the Next.js application at [http://localhost:3000](http://localhost:3000).
+
+| Service | Port | Healthcheck |
+|---------|------|-------------|
+| **Neo4j** | 7474, 7687 | `wget --spider http://localhost:7474` |
+| **Backend** | 8000 | `curl -f http://localhost:8000/health` |
+| **Frontend** | 3000 | `wget --spider http://localhost:3000/` |
+
+---
+
+## API Endpoints (68 Total)
+
+| Category | Count | Key Endpoints |
+|----------|-------|---------------|
+| System Health | 3 | `/`, `/health`, `/ready` |
+| Authentication | 2 | `/auth/login`, `/auth/me` |
+| User Management | 6 | `/users` CRUD + password reset |
+| Ingestion Pipeline | 4 | `/ingest`, `/pipeline_status/{id}`, `/ingestion/history`, `/ingest/validate` |
+| Wells & Geospatial | 10 | `/wells/active/list`, `/wells/nearby`, `/wells/correlation`, `/wells/similarity`, `/wells/{id}/logs` |
+| Pre-Drill Assessment | 1 | `/assess_location` |
+| Knowledge & RAG | 5 | `/chat`, `/rag/search`, `/knowledge/browse`, `/knowledge/event_types`, `/knowledge/formations` |
+| Recommendations | 2 | `/recommendations/generate`, `/recommendations` |
+| ML Prediction | 9 | `/predict_risk`, `/predict_ensemble`, `/ml/detect_anomaly`, `/ml/predict_kick`, `/ml/predict_lost_circulation`, `/ml/stuck_pipe_risk`, `/ml/predict_pressure`, `/ml/predict_lithology` |
+| Central Risk | 3 | `/risk/evaluate`, `/risk/evaluate_depth_corridor`, `/wells/{id}/pressure_profile` |
+| Real-Time Telemetry | 12 | `/realtime/start`, `/realtime/stop`, `/realtime/replay/*`, `/ws/realtime`, `/sse/realtime` |
+| Alerts | 4 | `/alerts/active`, `/alerts/history`, `/alerts/{id}/dismiss`, `/realtime/alerts/corridor` |
+| Reports | 1 | `/reports/generate` |
+| Audit & Metrics | 2 | `/audit/logs`, `/metrics` |
+| Demo Workflow | 4 | `/demo/state`, `/demo/step`, `/demo/reset`, `/demo/action` |
+
+Full interactive API documentation: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ---
 
 ## Environment Variables
 
-| Variable | Default Value | Description |
+| Variable | Default | Description |
 | :--- | :--- | :--- |
-| `LLM_PROVIDER` | `ollama` | Selected LLM backend: `ollama` (local/on-premise) or `openai` (cloud). |
-| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Base API endpoint for local Ollama instance. |
-| `OLLAMA_MODEL` | `llama3.1` | Model tag to load in Ollama (e.g., `llama3.1`, `mistral`). |
-| `OPENAI_API_KEY` | `your_openai_api_key_here` | API key required when `LLM_PROVIDER=openai`. |
-| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model identifier for cloud extraction and chat. |
-| `NEO4J_URI` | `bolt://localhost:7687` | Bolt protocol connection URI for the Neo4j instance. |
-| `NEO4J_USER` | `neo4j` | Database username for Neo4j. |
-| `NEO4J_PASSWORD` | `password123` | Database password for Neo4j. |
-| `NEO4J_CONNECTION_TIMEOUT` | `5` | Neo4j driver timeout in seconds. |
-| `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence Transformer model name for vector embeddings. |
-| `HF_HUB_OFFLINE` | `0` | Set to `1` to enforce fully offline mode for HuggingFace embeddings. |
-| `MAX_UPLOAD_MB` | `100` | Maximum allowable document upload size in megabytes. |
-| `PIPELINE_STATUS_DB` | `data/pipeline_status.sqlite3` | SQLite path for persistent background ingestion tracking. |
+| `LLM_PROVIDER` | `ollama` | LLM backend: `ollama` (local) or `openai` (cloud) |
+| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Ollama API endpoint |
+| `OLLAMA_MODEL` | `llama3.1` | Ollama model tag |
+| `OPENAI_API_KEY` | — | Required when `LLM_PROVIDER=openai` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model for extraction |
+| `NEO4J_URI` | `bolt://localhost:7687` | Neo4j Bolt connection URI |
+| `NEO4J_USER` | `neo4j` | Neo4j username |
+| `NEO4J_PASSWORD` | `password123` | Neo4j password |
+| `JWT_SECRET_KEY` | — | 32+ char secret for JWT signing |
+| `RATE_LIMIT_ENABLED` | `true` | Enable/disable rate limiting |
+| `MAX_UPLOAD_MB` | `100` | Max document upload size (MB) |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Allowed frontend origins |
+
+See `.env.example` for the complete configuration reference.
 
 ---
 
-## API Endpoints
+## Testing
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | System health check and service readiness status |
-| `POST` | `/auth/login` | Authenticate user and receive JWT bearer token |
-| `GET` | `/auth/me` | Fetch identity and role information for current user |
-| `POST` | `/ingest` | Upload new PDF/CSV document and trigger asynchronous ingestion |
-| `GET` | `/pipeline_status/{doc_id}` | Poll progress and stage status of a background ingestion job |
-| `POST` | `/assess_location` | Comprehensive multi-well offset hazard and spatial assessment |
-| `POST` | `/chat` | Context-aware RAG query over indexed offset well records |
-| `GET` | `/wells/nearby` | Retrieve nearby offset wells with interactive Folium map HTML |
-| `GET` | `/wells/correlation` | Lithological depth and formation correlation across offset wells |
-| `POST` | `/predict_risk` | Random Forest risk classification based on offset parameters |
-| `POST` | `/predict_ensemble` | Ensemble (Random Forest + XGBoost) risk prediction with breakdown |
-| `GET` | `/model/feature_importances` | Feature attribution and importance ranking for risk models |
-| `GET` | `/knowledge/browse` | Search and browse indexed technical well logs and lessons learned |
-| `GET` | `/knowledge/event_types` | List all unique drilling event categories present in graph |
-| `GET` | `/knowledge/formations` | Retrieve distinct formation names and geological tops |
-| `POST` | `/realtime/start` | Launch real-time drilling telemetry simulation for a target well |
-| `POST` | `/realtime/stop` | Stop active real-time drilling simulation |
-| `GET` | `/realtime/snapshot` | Fetch the latest telemetry snapshot and parameter readings |
-| `WS` | `/ws/realtime` | WebSocket endpoint for low-latency real-time telemetry streaming |
-| `GET` | `/sse/realtime` | Server-Sent Events stream for telemetry data |
-| `GET` | `/alerts/active` | Retrieve active threshold and hazard alerts from alert engine |
-| `POST` | `/alerts/{alert_id}/dismiss`| Acknowledge and dismiss an active drilling alert |
-| `POST` | `/reports/generate` | Generate and download a formatted PDF Risk Assessment Report |
+```bash
+pytest tests/ -v
+```
+
+**374 test cases** across 28 scripts covering:
+- Core pipelines (ingestion, search, graph, schema validation)
+- ML models (hazards, anomaly detection, lithology, risk engine, similarity)
+- Security (auth, RBAC, user management, observability)
+- Real-time (WebSocket streams, replay, corridor scanning)
+- Decision support (recommendations, GraphRAG)
+- Integration (full endpoint coverage, OpenAPI spec, demo workflow)
 
 ---
 
-## License and Credits
+## Default Demo Accounts
 
-- **Development Team:** Well-Sight
-- **Initiative:** Developed for **Smart India Hackathon** in collaboration with **Oil India Limited**.
-- **License:** Internal Enterprise / Academic Evaluation License.
+| Username | Password | Role |
+|----------|----------|------|
+| `admin` | `admin123` | Admin |
+| `engineer` | `drill2024` | Engineer |
+| `analyst` | `data2024` | Analyst |
+
+---
+
+## License & Credits
+
+- **Team:** Top Gun (Team ID: 88223)
+- **Initiative:** Smart India Hackathon 2026 · Oil India Limited
+- **License:** Internal Enterprise / Academic Evaluation License

@@ -137,6 +137,34 @@ IMPORTANT: Return ONLY a valid JSON object matching the schema. Do not include m
                         extracted_json[key] = float(extracted_json[key])
                     except ValueError:
                         del extracted_json[key]
+
+            # Auto-parse stringified JSON that the LLM may have improperly escaped
+            def parse_stringified_json(data):
+                if isinstance(data, dict):
+                    for k, v in data.items():
+                        if isinstance(v, str):
+                            v_strip = v.strip()
+                            if (v_strip.startswith('[') and v_strip.endswith(']')) or \
+                               (v_strip.startswith('{') and v_strip.endswith('}')):
+                                try:
+                                    data[k] = json.loads(v_strip)
+                                except json.JSONDecodeError:
+                                    pass
+                        data[k] = parse_stringified_json(data[k])
+                elif isinstance(data, list):
+                    for i, v in enumerate(data):
+                        if isinstance(v, str):
+                            v_strip = v.strip()
+                            if (v_strip.startswith('[') and v_strip.endswith(']')) or \
+                               (v_strip.startswith('{') and v_strip.endswith('}')):
+                                try:
+                                    data[i] = json.loads(v_strip)
+                                except json.JSONDecodeError:
+                                    pass
+                        data[i] = parse_stringified_json(data[i])
+                return data
+                
+            extracted_json = parse_stringified_json(extracted_json)
             
             # Since well_id is required by schema, provide a default if missing
             if "well_id" not in extracted_json:

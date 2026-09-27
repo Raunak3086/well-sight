@@ -190,7 +190,6 @@ class PressureEngine:
         reg_fg.fit(X_train, y_fg_train)
         self.model_fg = reg_fg
 
-<<<<<<< HEAD
         # Evaluate on the 20% holdout test split
         preds_pp_test = reg_pp.predict(X_test)
         preds_fg_test = reg_fg.predict(X_test)
@@ -211,23 +210,6 @@ class PressureEngine:
             "test_split": test_size,
             "n_train": len(X_train),
             "n_test": len(X_test),
-=======
-        train_preds_pp = reg_pp.predict(X_train)
-        train_preds_fg = reg_fg.predict(X_train)
-        preds_pp = reg_pp.predict(X_test)
-        preds_fg = reg_fg.predict(X_test)
-
-        self.metrics = {
-            "mae_pp": round(float(mean_absolute_error(y_pp_test, preds_pp)), 4),
-            "r2_pp": round(float(r2_score(y_pp_test, preds_pp)), 4),
-            "mae_fg": round(float(mean_absolute_error(y_fg_test, preds_fg)), 4),
-            "r2_fg": round(float(r2_score(y_fg_test, preds_fg)), 4),
-            "train_mae_pp": round(float(mean_absolute_error(y_pp_train, train_preds_pp)), 4),
-            "train_mae_fg": round(float(mean_absolute_error(y_fg_train, train_preds_fg)), 4),
-            "n_train": len(X_train),
-            "n_test": len(X_test),
-            "validation_method": "80/20 holdout",
->>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
             "n_samples": len(df),
         }
         logger.info("Pressure engine trained (80/20 split). Holdout Test Metrics: %s", self.metrics)

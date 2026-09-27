@@ -68,11 +68,7 @@ class KickDetector:
         source_name: str = "Deterministic Kick Fixture",
         test_size: float = 0.20,
     ) -> Dict[str, Any]:
-<<<<<<< HEAD
         """Fits Scaler, PCA, and XGBoost classifier using an 80/20 train/test split."""
-=======
-        """Fits the detector and reports metrics on a held-out test partition."""
->>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
         import xgboost as xgb
         from sklearn.model_selection import train_test_split
         from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
@@ -82,7 +78,6 @@ class KickDetector:
         self.is_demo = is_demo
         self.dataset_source = source_name
 
-<<<<<<< HEAD
         # 80/20 Stratified Train/Test split to evaluate on unseen holdout telemetry
         strat = y if len(np.unique(y)) > 1 and np.min(pd.Series(y).value_counts()) >= 2 else None
         X_train, X_test, y_train, y_test = train_test_split(
@@ -90,15 +85,6 @@ class KickDetector:
         )
 
         # Stage 1: Scale & PCA (fit strictly on 80% training data to prevent data leakage)
-=======
-        # Keep preprocessing leakage-free: fit it only on the training split.
-        stratify = y if y.nunique() > 1 and y.value_counts().min() >= 2 else None
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.20, random_state=42, stratify=stratify
-        )
-
-        # Stage 1: Scale & PCA
->>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
         self.scaler = StandardScaler()
         X_train_scaled = self.scaler.fit_transform(X_train)
         X_test_scaled = self.scaler.transform(X_test)
@@ -123,7 +109,6 @@ class KickDetector:
         clf.fit(X_train_hybrid, y_train)
         self.classifier = clf
 
-<<<<<<< HEAD
         # Evaluate on the 20% holdout test split
         preds_test = clf.predict(X_test_hybrid)
         acc = float(accuracy_score(y_test, preds_test))
@@ -134,31 +119,16 @@ class KickDetector:
         # In-sample train metrics for generalization comparison
         preds_train = clf.predict(X_train_hybrid)
         train_acc = float(accuracy_score(y_train, preds_train))
-=======
-        train_preds = clf.predict(X_train_hybrid)
-        test_preds = clf.predict(X_test_hybrid)
-        acc = float(accuracy_score(y_test, test_preds))
-        prec = float(precision_score(y_test, test_preds, zero_division=0))
-        rec = float(recall_score(y_test, test_preds, zero_division=0))
-        f1 = float(f1_score(y_test, test_preds, zero_division=0))
->>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
 
         self.metrics = {
             "accuracy": round(acc, 4),
             "precision": round(prec, 4),
             "recall": round(rec, 4),
             "f1": round(f1, 4),
-<<<<<<< HEAD
             "train_accuracy": round(train_acc, 4),
             "test_split": test_size,
             "n_train": len(X_train),
             "n_test": len(X_test),
-=======
-            "train_accuracy": round(float(accuracy_score(y_train, train_preds)), 4),
-            "n_train": len(X_train),
-            "n_test": len(X_test),
-            "validation_method": "stratified 80/20 holdout" if stratify is not None else "random 80/20 holdout",
->>>>>>> fc0b9ef3978cfd85e11370c18895b567cc115f0f
             "pca_explained_variance_ratio": [round(float(v), 4) for v in self.pca.explained_variance_ratio_],
             "n_samples": len(X),
         }

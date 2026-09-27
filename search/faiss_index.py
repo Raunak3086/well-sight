@@ -152,6 +152,7 @@ def build_index_from_structured(directory=None):
         well_name = data.get("well_name", well_id)
         field_name = data.get("field_name") or data.get("field", "")
         basin = data.get("basin", "")
+        lessons = data.get("lessons_learned_text", "")
 
         if lessons:
             texts.append(lessons)
