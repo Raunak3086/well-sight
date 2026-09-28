@@ -1,0 +1,1539 @@
+1
+00:00:00,000 --> 00:00:02,420
+Welcome to eRTMAC-NWIS —
+
+2
+00:00:02,420 --> 00:00:05,440
+the Nearby Wells Intelligence and Ahead-of-Bit Decision Support Platform,
+
+3
+00:00:05,440 --> 00:00:07,260
+developed for Oil India Limited.
+
+4
+00:00:07,540 --> 00:00:09,200
+What you're seeing is the authentication console.
+
+5
+00:00:09,540 --> 00:00:11,320
+The system supports three distinct operator roles —
+
+6
+00:00:11,320 --> 00:00:12,820
+Admin with full platform control,
+
+7
+00:00:13,260 --> 00:00:14,660
+Engineer with drilling operations access,
+
+8
+00:00:14,660 --> 00:00:16,820
+and Analyst with read-only intelligence privileges.
+
+9
+00:00:17,320 --> 00:00:18,840
+Each role is pre-seeded for rapid evaluation.
+
+10
+00:00:18,840 --> 00:00:20,820
+We'll begin by signing in as the Admin user.
+
+11
+00:00:21,080 --> 00:00:22,820
+Credentials are auto-filled from the instant demo panel,
+
+12
+00:00:23,240 --> 00:00:25,400
+and you can see the authentication spinner confirming a secure
+
+13
+00:00:25,400 --> 00:00:26,060
+session handshake.
+
+14
+00:00:26,380 --> 00:00:27,740
+And we land on the Operations Dashboard —
+
+15
+00:00:27,740 --> 00:00:30,220
+the command center for ahead-of-bit decision-making.
+
+16
+00:00:30,220 --> 00:00:30,700
+Right at the top,
+
+17
+00:00:30,800 --> 00:00:34,260
+the hero card establishes your operational context: we're monitoring well OIL-ASSAM-0012,
+
+18
+00:00:34,260 --> 00:00:40,460
+currently drilling through the Tipam Sandstone formation at 2,850 meters measured depth out of a planned 3,000-meter target,
+
+19
+00:00:40,460 --> 00:00:43,360
+with a 10-kilometer offset analysis radius centered in the Assam
+
+20
+00:00:43,360 --> 00:00:43,500
+Basin.
+
+21
+00:00:43,840 --> 00:00:45,490
+Notice the three action buttons on the right —
+
+22
+00:00:45,490 --> 00:00:47,220
+Sync Telemetry to pull the latest sensor data,
+
+23
+00:00:47,220 --> 00:00:49,400
+Explore Spatial Map to jump into GIS analysis,
+
+24
+00:00:49,900 --> 00:00:52,280
+and Generate Pre-Drill Brief to compile an engineering report on
+
+25
+00:00:52,280 --> 00:00:52,440
+demand.
+
+26
+00:00:53,980 --> 00:00:58,193
+The Quick Access toolbar below provides one-click shortcuts to every major workflow —
+
+27
+00:00:58,193 --> 00:01:00,060
+Ahead-of-Bit Radar, Offset Logs Correlation,
+
+28
+00:01:00,440 --> 00:01:02,440
+Spatial Well Explorer, Lessons Learned,
+
+29
+00:01:02,900 --> 00:01:03,800
+and the Pre-Drill Report Studio.
+
+30
+00:01:04,160 --> 00:01:06,600
+There's also an integrated natural language search bar where you
+
+31
+00:01:06,600 --> 00:01:08,500
+can query the NWIS intelligence engine directly.
+
+32
+00:01:08,900 --> 00:01:10,600
+Now watch as we click Sync Telemetry —
+
+33
+00:01:10,600 --> 00:01:13,840
+the dashboard enters a skeleton loading state while fresh offset data is synchronized,
+
+34
+00:01:13,840 --> 00:01:16,520
+and a toast notification confirms: "Corridor refreshed —
+
+35
+00:01:16,520 --> 00:01:18,940
+Operating telemetry and offset data synchronized."
+
+36
+00:01:18,940 --> 00:01:20,000
+With fresh data loaded,
+
+37
+00:01:20,380 --> 00:01:22,640
+let's walk through the four key performance indicators that drive
+
+38
+00:01:22,640 --> 00:01:23,520
+every drilling decision.
+
+39
+00:01:23,880 --> 00:01:24,080
+First —
+
+40
+00:01:24,080 --> 00:01:27,540
+Corridor Offset Wells: 1 well with one hundred percent digitized
+
+41
+00:01:27,540 --> 00:01:28,000
+log history.
+
+42
+00:01:28,240 --> 00:01:30,480
+This tells us exactly one offset well falls within our
+
+43
+00:01:30,480 --> 00:01:32,560
+analysis radius and its records are fully indexed.
+
+44
+00:01:32,660 --> 00:01:35,260
+Second — Ahead-of-Bit Risk Level: 36 percent,
+
+45
+00:01:35,260 --> 00:01:36,060
+classified as Medium.
+
+46
+00:01:36,380 --> 00:01:38,960
+This is a machine-learning synthesized score combining formation proximity,
+
+47
+00:01:38,960 --> 00:01:41,660
+lithology matching, and historical incident density.
+
+48
+00:01:41,980 --> 00:01:44,560
+Third — Predicted Downhole NPT: 61 hours.
+
+49
+00:01:44,560 --> 00:01:47,280
+That's the model's forecast for non-productive time on this well,
+
+50
+00:01:47,900 --> 00:01:49,800
+benchmarked against an 11-hour average from offset well data.
+
+51
+00:01:50,040 --> 00:01:51,480
+A significant delta that demands attention.
+
+52
+00:01:51,480 --> 00:01:54,920
+Fourth — Active Corridor Alerts: Zero Warnings — all clear,
+
+53
+00:01:54,920 --> 00:01:56,280
+real-time status is nominal.
+
+54
+00:01:56,760 --> 00:01:58,140
+No active telemetry boundary violations.
+
+55
+00:01:58,460 --> 00:01:59,480
+Moving to the analytical charts.
+
+56
+00:02:00,100 --> 00:02:03,670
+The Hazard Incidents bar chart breaks down the Assam Quadrant's historical incident profile —
+
+57
+00:02:03,670 --> 00:02:06,600
+3 kicks, 1 loss circulation event, zero stuck pipe,
+
+58
+00:02:06,980 --> 00:02:08,000
+zero well control events.
+
+59
+00:02:08,460 --> 00:02:09,740
+Each bar is interactive —
+
+60
+00:02:09,740 --> 00:02:10,880
+hover to inspect individual counts.
+
+61
+00:02:12,720 --> 00:02:15,700
+The Corridor Risk Growth gauge shows 36% growth with a
+
+62
+00:02:15,700 --> 00:02:18,840
+model synthesis confidence of 82 percent against the Tipam Sandstone
+
+63
+00:02:18,840 --> 00:02:19,000
+formation.
+
+64
+00:02:19,000 --> 00:02:20,520
+This is a live model —
+
+65
+00:02:20,520 --> 00:02:21,820
+it updates as new data streams in.
+
+66
+00:02:22,040 --> 00:02:24,060
+Now, the Depth Trajectory chart —
+
+67
+00:02:24,060 --> 00:02:25,440
+this is the ahead-of-bit lookahead curve.
+
+68
+00:02:25,780 --> 00:02:29,440
+Watch as we trace the risk profile from 2,700 meters where risk is just 18,
+
+69
+00:02:29,880 --> 00:02:32,200
+up through 2,750 meters at 24,
+
+70
+00:02:32,680 --> 00:02:36,080
+to the current bit depth of 2,850 meters at 36 percent risk,
+
+71
+00:02:36,340 --> 00:02:41,540
+then projecting forward to 2,900 meters at 44 and peaking at 3,000 meters —
+
+72
+00:02:41,540 --> 00:02:43,600
+the target depth — at 48 percent risk.
+
+73
+00:02:43,900 --> 00:02:46,340
+This curve tells the drilling engineer exactly where danger increases
+
+74
+00:02:46,340 --> 00:02:47,300
+as the bit advances.
+
+75
+00:02:47,300 --> 00:02:48,220
+Scrolling down,
+
+76
+00:02:48,460 --> 00:02:50,993
+the Risk Distribution donut chart quantifies 4 risk factors —
+
+77
+00:02:50,993 --> 00:02:52,500
+3 classified as High and 1 as Moderate,
+
+78
+00:02:52,940 --> 00:02:53,940
+with 1 offset well in scope.
+
+79
+00:02:53,940 --> 00:02:55,280
+Adjacent,
+
+80
+00:02:55,280 --> 00:02:57,820
+the Offset Statistics panel presents the hard numbers: 1 well,
+
+81
+00:02:57,820 --> 00:03:00,080
+4 events, 44 hours total NPT,
+
+82
+00:03:00,080 --> 00:03:02,040
+and an 11-hour average NPT per event.
+
+83
+00:03:02,460 --> 00:03:05,040
+These are the empirical baselines that feed every model prediction.
+
+84
+00:03:05,040 --> 00:03:05,540
+Below these,
+
+85
+00:03:05,820 --> 00:03:09,440
+the Assam Basin Target & Offset Dossiers present three reference wells —
+
+86
+00:03:09,440 --> 00:03:11,960
+the active drill bit target OIL-ASSAM-0012,
+
+87
+00:03:11,960 --> 00:03:17,240
+the offset reference WELL-BOGAPANI-04 at 4.2 kilometers away with recorded differential sticking risk,
+
+88
+00:03:17,480 --> 00:03:20,600
+and the corridor case study WELL-DIKOM-09 at 6.8 kilometers with
+
+89
+00:03:20,600 --> 00:03:23,520
+historical gas influx mitigated via dynamic mud weighting.
+
+90
+00:03:23,520 --> 00:03:27,227
+The Primary Operational Hazard card flags Kick History as the highest-weighted statistical hazard —
+
+91
+00:03:27,227 --> 00:03:28,580
+3 kick events across nearby wells.
+
+92
+00:03:28,580 --> 00:03:30,700
+Risk model confidence sits at 51 percent,
+
+93
+00:03:30,700 --> 00:03:32,800
+with just 8 percent offset evidence coverage,
+
+94
+00:03:32,800 --> 00:03:34,960
+highlighting the need for more digitized completion logs.
+
+95
+00:03:35,380 --> 00:03:41,460
+The Assam Basin Spatial Distribution radar provides a geospatial view of risk clusters centered at 27.47 degrees North,
+
+96
+00:03:41,460 --> 00:03:43,560
+94.91 degrees East —
+
+97
+00:03:43,560 --> 00:03:46,540
+you can see kick evidence at 2,820 meters,
+
+98
+00:03:46,840 --> 00:03:49,320
+loss anomalies at 2,890 meters,
+
+99
+00:03:49,820 --> 00:03:50,860
+and stable offset well positions.
+
+100
+00:03:51,340 --> 00:03:51,480
+Below,
+
+101
+00:03:51,780 --> 00:03:55,015
+the Corridor Hazard Distribution breaks it down discretely: 3 recorded kicks,
+
+102
+00:03:55,015 --> 00:03:56,940
+1 circulation loss, zero stuck pipe,
+
+103
+00:03:57,340 --> 00:03:58,340
+zero well control events.
+
+104
+00:03:58,900 --> 00:04:02,200
+The closest offset reference is Rajgarh-13,
+
+105
+00:04:02,200 --> 00:04:03,560
+just 7.8 kilometers away.
+
+106
+00:04:03,900 --> 00:04:06,800
+The Live Operational Attention Queue shows a green checkmark —
+
+107
+00:04:06,800 --> 00:04:09,200
+"All Clear — Nominal Drilling Window." Real-time parameters,
+
+108
+00:04:09,760 --> 00:04:10,260
+flow balance,
+
+109
+00:04:10,620 --> 00:04:13,080
+and offset proximity rules are all within engineering thresholds.
+
+110
+00:04:13,560 --> 00:04:13,820
+Finally,
+
+111
+00:04:13,920 --> 00:04:19,660
+the Ahead-of-Bit 100-meter Hazard Corridor sequences three anticipated hazards: Loss Circulation at 2,881 meters,
+
+112
+00:04:19,660 --> 00:04:24,280
+Stuck Pipe at 2,888 meters with evidence from 3 wells,
+
+113
+00:04:24,280 --> 00:04:28,180
+and another Loss Circulation at 2,942 meters.
+
+114
+00:04:28,480 --> 00:04:30,800
+This is the advance warning system that gives drillers time
+
+115
+00:04:30,800 --> 00:04:31,760
+to prepare mitigation protocols.
+
+116
+00:04:32,340 --> 00:04:35,180
+Now we navigate to the Nearby Wells & Spatial Exploration module —
+
+117
+00:04:35,180 --> 00:04:37,420
+the geospatial intelligence engine of eRTMAC.
+
+118
+00:04:37,420 --> 00:04:39,720
+The interface opens with configurable search parameters —
+
+119
+00:04:39,720 --> 00:04:42,640
+latitude, longitude, analysis radius, target depth,
+
+120
+00:04:43,120 --> 00:04:44,020
+formation type, and trajectory.
+
+121
+00:04:44,480 --> 00:04:45,880
+Currently set to a 50-kilometer radius,
+
+122
+00:04:46,220 --> 00:04:48,440
+the system has identified 8 offset wells with a Medium
+
+123
+00:04:48,440 --> 00:04:52,370
+corridor risk posture of 34 percent and 71 hours predicted
+
+124
+00:04:52,370 --> 00:04:53,620
+NPT.
+
+125
+00:04:53,620 --> 00:04:56,120
+Watch what happens when we adjust the Analysis Radius slider —
+
+126
+00:04:56,120 --> 00:04:58,160
+dragging from 50 kilometers to 80, then 96,
+
+127
+00:04:58,160 --> 00:04:59,780
+and settling on 92 kilometers.
+
+128
+00:05:00,320 --> 00:05:03,560
+The platform instantly recalculates: offset wells jump from 8 to 14,
+
+129
+00:05:03,560 --> 00:05:05,760
+predicted NPT updates to 74 hours,
+
+130
+00:05:06,060 --> 00:05:08,900
+and the geospatial map dynamically redraws the analysis boundary with
+
+131
+00:05:08,900 --> 00:05:10,860
+14 plotted points across the Assam Basin.
+
+132
+00:05:10,860 --> 00:05:13,620
+The Formation dropdown offers five lithological filters —
+
+133
+00:05:13,620 --> 00:05:17,360
+Sandstone, Shale, Limestone, Carbonate, and Dolomite —
+
+134
+00:05:17,360 --> 00:05:19,840
+allowing engineers to constrain analysis by geological context.
+
+135
+00:05:20,280 --> 00:05:20,520
+On the map,
+
+136
+00:05:20,520 --> 00:05:22,640
+we zoom out to a regional view showing Upper Subansiri,
+
+137
+00:05:22,640 --> 00:05:24,500
+the Brahmaputra floodplain, and the Naga Hills.
+
+138
+00:05:24,800 --> 00:05:26,900
+Each well is color-coded by risk: blue for the current well,
+
+139
+00:05:27,280 --> 00:05:29,020
+green for low risk, orange for some events,
+
+140
+00:05:29,560 --> 00:05:30,300
+and red for high risk.
+
+141
+00:05:30,620 --> 00:05:33,460
+The offset wells list can be filtered using hazard-type pills —
+
+142
+00:05:33,460 --> 00:05:37,200
+All, With Events, Kicks, Losses, and Stuck Pipe.
+
+143
+00:05:37,200 --> 00:05:39,320
+Activating "With Events" drops the count from 14 to 13,
+
+144
+00:05:39,780 --> 00:05:42,540
+filtering out the clean well OIL-TIP-002 which has zero recorded
+
+145
+00:05:42,540 --> 00:05:42,840
+incidents.
+
+146
+00:05:43,260 --> 00:05:44,460
+Continuing in the spatial explorer,
+
+147
+00:05:44,780 --> 00:05:45,820
+we cycle through hazard filters.
+
+148
+00:05:46,200 --> 00:05:47,680
+Filtering by Losses shows 8 wells,
+
+149
+00:05:48,120 --> 00:05:49,800
+switching to Stuck Pipe reveals 11 wells,
+
+150
+00:05:50,240 --> 00:05:52,260
+and resetting to All restores the complete set of 14
+
+151
+00:05:52,260 --> 00:05:52,760
+offset wells.
+
+152
+00:05:53,120 --> 00:05:56,130
+Selecting Rajgarh-13 in the list highlights it on the map —
+
+153
+00:05:56,130 --> 00:05:58,880
+our nearest offset at just 7.8 kilometers with 2 recorded
+
+154
+00:05:58,880 --> 00:05:59,180
+events.
+
+155
+00:05:59,180 --> 00:06:06,380
+Clicking the map marker for Jorajan-17 opens an inspection popover showing it's 27.8 kilometers away with historical kick and stuck pipe events,
+
+156
+00:06:06,600 --> 00:06:08,160
+with a direct link to view its detailed dossier.
+
+157
+00:06:08,480 --> 00:06:10,280
+Navigating to the Well Correlation module —
+
+158
+00:06:10,280 --> 00:06:12,440
+this is where multi-well stratigraphic cross-sections,
+
+159
+00:06:12,440 --> 00:06:13,640
+depth-matched drilling mechanics,
+
+160
+00:06:14,260 --> 00:06:15,800
+and formation risk matrices come together.
+
+161
+00:06:16,320 --> 00:06:18,720
+The system correlates wells within a 15-kilometer search radius,
+
+162
+00:06:19,100 --> 00:06:22,340
+finding 1 offset well — Rajgarh-13 —
+
+163
+00:06:22,340 --> 00:06:25,920
+with a maximum penetration of 3,347.8 meters,
+
+164
+00:06:25,920 --> 00:06:28,980
+4 downhole incidents, and 6 mapped geological risk horizons.
+
+165
+00:06:28,980 --> 00:06:32,040
+The Stratigraphy & Casings tab displays a true vertical depth-aligned
+
+166
+00:06:32,040 --> 00:06:34,720
+cross-section for Rajgarh-13.
+
+167
+00:06:34,720 --> 00:06:38,020
+The lithology column shows formations from surface alluvium down through Girujan Clay,
+
+168
+00:06:38,020 --> 00:06:40,460
+Tipam Sandstone, Barail Group, Kopili Shale,
+
+169
+00:06:40,940 --> 00:06:43,113
+to Sylhet Limestone — each color-coded by rock type.
+
+170
+00:06:43,113 --> 00:06:50,280
+Hovering over the incident markers reveals critical data: a Loss Circulation event at 3,243.5 meters —
+
+171
+00:06:50,280 --> 00:06:53,520
+partial to severe mud losses, 10.66 ppg mud weight,
+
+172
+00:06:53,940 --> 00:06:55,960
+costing 22.3 hours of NPT.
+
+173
+00:06:55,960 --> 00:06:58,573
+Above that, three consecutive kick events —
+
+174
+00:06:58,573 --> 00:07:02,087
+at 2,598 meters with 6.6 hours NPT,
+
+175
+00:07:02,087 --> 00:07:06,080
+at 2,491 meters with 12 hours NPT,
+
+176
+00:07:06,080 --> 00:07:09,660
+and at 2,398 meters with 3.4 hours NPT.
+
+177
+00:07:09,660 --> 00:07:11,280
+Each tooltip shows the exact depth,
+
+178
+00:07:11,280 --> 00:07:12,120
+mud weight at the event,
+
+179
+00:07:12,440 --> 00:07:14,020
+and a description of the well control response.
+
+180
+00:07:14,360 --> 00:07:16,260
+Switching to the Formation Risk Matrix tab —
+
+181
+00:07:16,260 --> 00:07:17,700
+this aggregates kicks, loss circulation,
+
+182
+00:07:18,700 --> 00:07:18,940
+differential sticking,
+
+183
+00:07:19,400 --> 00:07:21,360
+and non-productive time across all penetrated formations.
+
+184
+00:07:21,920 --> 00:07:23,980
+The Barail Group stands out at Critical Risk —
+
+185
+00:07:23,980 --> 00:07:24,740
+100 out of 100.
+
+186
+00:07:24,740 --> 00:07:28,000
+It spans 1,400 to 2,600 meters depth,
+
+187
+00:07:28,260 --> 00:07:30,600
+has recorded 3 kicks and 22 hours of NPT.
+
+188
+00:07:30,600 --> 00:07:31,220
+The primary hazard?
+
+189
+00:07:31,500 --> 00:07:33,320
+Reactive shale swelling, tight hole conditions,
+
+190
+00:07:33,740 --> 00:07:34,760
+and mechanical stuck pipe.
+
+191
+00:07:35,120 --> 00:07:39,540
+The engineering protocol recommends maintaining potassium-polymer inhibition above 5 percent KCl,
+
+192
+00:07:39,800 --> 00:07:40,680
+controlled tripping speeds,
+
+193
+00:07:41,200 --> 00:07:43,600
+and avoiding overpull beyond 30,000 pounds.
+
+194
+00:07:43,600 --> 00:07:47,450
+Sylhet Limestone carries a Medium Risk at 39.8 out of 100 —
+
+195
+00:07:47,450 --> 00:07:50,220
+1 loss event, 22.3 hours NPT.
+
+196
+00:07:50,220 --> 00:07:53,420
+The mitigation calls for pre-mixing a 40-barrel LCM pill with
+
+197
+00:07:53,420 --> 00:07:54,360
+calcium carbonate and mica.
+
+198
+00:07:54,360 --> 00:07:56,980
+The remaining formations — Alluvium, Girujan Clay,
+
+199
+00:07:56,980 --> 00:07:59,420
+Tipam Sandstone, and Kopili Shale —
+
+200
+00:07:59,420 --> 00:08:00,380
+all register at Low Risk,
+
+201
+00:08:00,560 --> 00:08:03,060
+though each has specific hazard profiles and tailored mitigation protocols
+
+202
+00:08:03,060 --> 00:08:03,560
+documented.
+
+203
+00:08:04,080 --> 00:08:11,420
+The Offset Comparison tab presents a technical ledger for Rajgarh-13: 3,347.8 meters total depth,
+
+204
+00:08:11,580 --> 00:08:14,380
+formations including Sylhet Limestone, Kopili Shale,
+
+205
+00:08:14,380 --> 00:08:17,440
+and Barail Group plus three more, 4 casing strings,
+
+206
+00:08:17,440 --> 00:08:21,380
+4 incidents, and a cumulative 44.3 hours of NPT impact.
+
+207
+00:08:23,420 --> 00:08:25,040
+Now the Drilling Mechanics tab —
+
+208
+00:08:25,040 --> 00:08:27,300
+this is where offset well engineering telemetry tells the real
+
+209
+00:08:27,300 --> 00:08:27,560
+story.
+
+210
+00:08:28,080 --> 00:08:35,260
+The ROP depth profile for Rajgarh-13 shows strong penetration rates of 29.5 meters per hour at 150 meters depth,
+
+211
+00:08:35,400 --> 00:08:37,920
+maintaining above 20 meters per hour through the upper formations.
+
+212
+00:08:38,440 --> 00:08:39,720
+But at 2,600 meters,
+
+213
+00:08:40,040 --> 00:08:42,500
+ROP drops sharply to just 9.2 meters per hour —
+
+214
+00:08:42,500 --> 00:08:44,920
+and continues falling to a minimum of 4.9 meters per
+
+215
+00:08:44,920 --> 00:08:46,360
+hour at 3,100 meters.
+
+216
+00:08:46,360 --> 00:08:55,380
+Cycling through the engineering parameters reveals the full diagnostic signature at that 2,600-meter transition zone: Weight on Bit jumps to 160 - 180 kilonewtons,
+
+217
+00:08:55,380 --> 00:08:56,920
+RPM drops to 80 - 100,
+
+218
+00:08:57,360 --> 00:09:01,300
+and Surface Torque spikes dramatically from 11 to over 25 kilonewton-meters —
+
+219
+00:09:01,300 --> 00:09:04,400
+a textbook indicator of severe formation resistance and tight hole
+
+220
+00:09:04,400 --> 00:09:04,620
+conditions.
+
+221
+00:09:05,220 --> 00:09:07,720
+The Mud Weight profile shows a controlled ramp from 9
+
+222
+00:09:07,720 --> 00:09:08,900
+to 12.5 ppg.
+
+223
+00:09:08,900 --> 00:09:12,940
+Standpipe Pressure rises from 145 to 210 bar with depth.
+
+224
+00:09:13,520 --> 00:09:19,440
+And Circulation Flow Rate gradually decreases from 2,600 to 2,200 liters per minute —
+
+225
+00:09:19,440 --> 00:09:21,440
+all consistent with increasing downhole complexity.
+
+226
+00:09:21,900 --> 00:09:23,940
+Now we enter the Real-Time Drilling Intelligence module —
+
+227
+00:09:23,940 --> 00:09:25,480
+streaming telemetry, predictive hazards,
+
+228
+00:09:26,100 --> 00:09:28,120
+and ahead-of-bit forecasting in a single unified interface.
+
+229
+00:09:28,480 --> 00:09:30,300
+The simulation is configured for Synthetic Rig mode,
+
+230
+00:09:30,300 --> 00:09:35,300
+targeting well WL-442 at 3,500 meters target depth with 1x
+
+231
+00:09:35,300 --> 00:09:35,840
+playback speed.
+
+232
+00:09:36,440 --> 00:09:38,380
+We click "Launch Live Rig Stream" —
+
+233
+00:09:38,380 --> 00:09:39,660
+and the telemetry comes alive.
+
+234
+00:09:40,140 --> 00:09:44,220
+Six sensor channels update in real-time: ROP fluctuating between 9 and 14 meters per hour,
+
+235
+00:09:44,220 --> 00:09:47,160
+WOB at 18 to 23 thousand pounds,
+
+236
+00:09:47,380 --> 00:09:50,380
+RPM around 102 to 120 revolutions per minute,
+
+237
+00:09:50,380 --> 00:09:52,860
+Torque at 10 to 12 kilo-foot-pounds,
+
+238
+00:09:52,860 --> 00:09:55,720
+Mud Weight steady at 8.9 to 9.1 ppg,
+
+239
+00:09:55,720 --> 00:09:59,480
+and Flow Rate between 422 and 479 gallons per minute.
+
+240
+00:09:59,820 --> 00:10:01,240
+The ML Anomaly Detector —
+
+241
+00:10:01,240 --> 00:10:03,080
+powered by an Isolation Forest model —
+
+242
+00:10:03,080 --> 00:10:05,160
+continuously monitors 25 rolling sensor parameters.
+
+243
+00:10:05,720 --> 00:10:08,760
+The anomaly index hovers around 0.46 to 0.57,
+
+244
+00:10:08,760 --> 00:10:10,164
+triggering an "Operational Warning" badge.
+
+245
+00:10:10,164 --> 00:10:13,500
+Watch as "Spp Change" sensor deviations intermittently flag and clear —
+
+246
+00:10:13,500 --> 00:10:15,740
+the system is detecting standpipe pressure anomalies in real time.
+
+247
+00:10:16,000 --> 00:10:18,300
+The Drilling Progress chart tracks measured depth versus time,
+
+248
+00:10:18,300 --> 00:10:20,120
+showing the bit advancing incrementally.
+
+249
+00:10:20,120 --> 00:10:24,180
+And the persistent bottom status bar provides constant awareness: current depth 0.1 meters,
+
+250
+00:10:24,500 --> 00:10:27,480
+equivalent circulating density 9.0 to 9.2 ppg,
+
+251
+00:10:27,480 --> 00:10:30,400
+return temperature 34 to 35 degrees Celsius,
+
+252
+00:10:30,820 --> 00:10:32,220
+drilling through Surface Alluvium,
+
+253
+00:10:32,520 --> 00:10:33,840
+with system status at Warning.
+
+254
+00:10:34,320 --> 00:10:36,960
+Next, the Ask NWIS module —
+
+255
+00:10:36,960 --> 00:10:41,200
+a GraphRAG-powered drilling intelligence assistant that combines Neo4j knowledge graph
+
+256
+00:10:41,200 --> 00:10:46,580
+traversal with FAISS vector similarity search across 384-dimensional embeddings.
+
+257
+00:10:46,700 --> 00:10:50,160
+The interface is split into two panels: the Intelligence Thread on the left for conversation,
+
+258
+00:10:50,780 --> 00:10:53,200
+and Evidence Behind Answer on the right for verifiable citations.
+
+259
+00:10:53,660 --> 00:10:56,060
+We submit the query: "What hazards are most likely ahead
+
+260
+00:10:56,060 --> 00:10:58,140
+of the bit in Tipam Sandstone?"
+
+261
+00:10:58,140 --> 00:11:01,280
+The system displays: "Traversing knowledge graph and retrieving offset records..." —
+
+262
+00:11:01,280 --> 00:11:01,920
+and after processing,
+
+263
+00:11:01,920 --> 00:11:03,680
+returns a comprehensive synthesized assessment.
+
+264
+00:11:03,980 --> 00:11:05,780
+The response identifies three primary hazards:
+
+265
+00:11:05,780 --> 00:11:06,160
+1.
+
+266
+00:11:06,160 --> 00:11:07,240
+Mud Losses —
+
+267
+00:11:07,240 --> 00:11:11,720
+citing the loss circulation event at 3,243.5 meters in well
+
+268
+00:11:11,720 --> 00:11:12,140
+OIL-UPPER_ASSAM-0011.
+
+269
+00:11:12,140 --> 00:11:12,560
+2.
+
+270
+00:11:12,560 --> 00:11:13,320
+Kick Events —
+
+271
+00:11:13,320 --> 00:11:17,635
+referencing multiple kick incidents across OIL-UPPER_ASSAM-0011 and Cambay Basin wells.
+
+272
+00:11:17,635 --> 00:11:18,000
+3.
+
+273
+00:11:18,000 --> 00:11:19,580
+Increased Mud Weight Requirements —
+
+274
+00:11:19,580 --> 00:11:23,080
+recommending preparation of 11.0 to 11.5 ppg mud weight.
+
+275
+00:11:23,240 --> 00:11:25,560
+The recommendations include pumping an LCM pill ahead of the
+
+276
+00:11:25,560 --> 00:11:28,420
+bit and closely monitoring drilling parameters for formation-related anomalies.
+
+277
+00:11:29,040 --> 00:11:29,480
+On the right panel,
+
+278
+00:11:29,480 --> 00:11:33,060
+3 verified citations appear with vector similarity distance scores —
+
+279
+00:11:33,060 --> 00:11:35,680
+1.123, 1.149, and 1.177 —
+
+280
+00:11:35,680 --> 00:11:39,800
+each linking directly to historical DDR logs from OIL-UPPER_ASSAM-0011,
+
+281
+00:11:39,800 --> 00:11:42,800
+OIL-CAMBAY-0029, and OIL-CAMBAY-0037.
+
+282
+00:11:42,800 --> 00:11:45,220
+Every answer is traceable back to source evidence —
+
+283
+00:11:45,220 --> 00:11:46,760
+no hallucination, no guesswork.
+
+284
+00:11:47,080 --> 00:11:49,360
+The Knowledge Repository houses the platform's complete incident archive.
+
+285
+00:11:49,820 --> 00:11:51,960
+The numbers are striking: 100 archived records,
+
+286
+00:11:51,960 --> 00:11:55,580
+3 distinct incident types, 20 mapped geological formations,
+
+287
+00:11:56,200 --> 00:11:59,980
+and a cumulative 2,306.8 hours of total NPT loss across
+
+288
+00:11:59,980 --> 00:12:01,000
+all indexed wells.
+
+289
+00:12:01,000 --> 00:12:02,680
+Faceted filters allow search by well identifier,
+
+290
+00:12:02,680 --> 00:12:04,480
+incident type, and geological formation.
+
+291
+00:12:05,160 --> 00:12:06,900
+The records feed shows individual incident cards —
+
+292
+00:12:06,900 --> 00:12:13,160
+here's Jorajan-17 at 212.2 meters TVD with a kick event costing 77.4 hours of NPT,
+
+293
+00:12:13,520 --> 00:12:18,100
+and Jorajan-4 at 345.1 meters with 90.7 hours NPT.
+
+294
+00:12:18,580 --> 00:12:20,980
+Each card lists the well's complete formation stack and any
+
+295
+00:12:20,980 --> 00:12:22,040
+recorded mitigation actions.
+
+296
+00:12:22,420 --> 00:12:25,700
+The Pre-Drill Risk Report Studio transforms all available offset data
+
+297
+00:12:25,700 --> 00:12:27,200
+into a field-ready engineering brief.
+
+298
+00:12:27,600 --> 00:12:31,300
+The assessment envelope is configured: 27.47 degrees North,
+
+299
+00:12:31,300 --> 00:12:33,880
+94.91 degrees East, 15-kilometer search radius,
+
+300
+00:12:33,880 --> 00:12:35,840
+3,500-meter target depth,
+
+301
+00:12:35,840 --> 00:12:38,020
+with the Assam Basin regional preset applied.
+
+302
+00:12:38,020 --> 00:12:42,740
+Every generated document follows a 7-section engineering sequence: Executive Summary,
+
+303
+00:12:43,080 --> 00:12:45,000
+Offset Evidence & Similarity, Formation Outlook,
+
+304
+00:12:45,500 --> 00:12:47,900
+Downhole Hazard Register, Operational Pressure Window,
+
+305
+00:12:48,220 --> 00:12:49,400
+Casing & Well Control Review,
+
+306
+00:12:49,920 --> 00:12:51,320
+and Engineering Mitigation Playbook.
+
+307
+00:12:51,320 --> 00:12:53,640
+We click "Generate Pre-Drill Brief" — the system compiles,
+
+308
+00:12:53,900 --> 00:12:57,180
+and within seconds a toast notification confirms: "Pre-drill brief compiled.
+
+309
+00:12:57,640 --> 00:13:03,800
+PDF generation complete." The browser triggers a download for nwis_assessment_report.pdf —
+
+310
+00:13:03,800 --> 00:13:06,120
+a comprehensive engineering document ready for field review.
+
+311
+00:13:06,320 --> 00:13:09,460
+The archive section shows previously generated briefs stored locally for
+
+312
+00:13:09,460 --> 00:13:10,260
+re-evaluation.
+
+313
+00:13:10,260 --> 00:13:13,760
+The Document Ingestion module handles automated NLP entity parsing and
+
+314
+00:13:13,760 --> 00:13:14,740
+GraphRAG indexing.
+
+315
+00:13:15,120 --> 00:13:17,860
+It accepts PDFs, CSVs, JSON,
+
+316
+00:13:18,340 --> 00:13:20,660
+and TXT files up to 100 megabytes —
+
+317
+00:13:20,660 --> 00:13:23,100
+Daily Drilling Reports, WITSML sensor dumps,
+
+318
+00:13:23,100 --> 00:13:24,540
+and structured completion records.
+
+319
+00:13:24,540 --> 00:13:28,460
+A DDR Pre-Ingestion Verification toggle enables entity inspection before indexing,
+
+320
+00:13:28,560 --> 00:13:29,420
+ensuring data quality.
+
+321
+00:13:29,420 --> 00:13:33,820
+The Recent Ingestions panel shows pipeline execution history with status indicators —
+
+322
+00:13:33,820 --> 00:13:35,820
+completed runs, active vector index updates,
+
+323
+00:13:36,460 --> 00:13:37,720
+and graph database loading operations.
+
+324
+00:13:38,120 --> 00:13:39,280
+Under the Administration section —
+
+325
+00:13:39,280 --> 00:13:41,500
+visible only to Admin users —
+
+326
+00:13:41,500 --> 00:13:44,520
+the User & Access Management console controls operator accounts and
+
+327
+00:13:44,520 --> 00:13:45,240
+role-based permissions.
+
+328
+00:13:45,640 --> 00:13:47,880
+Three accounts are registered: Admin with full RBAC control,
+
+329
+00:13:48,440 --> 00:13:50,300
+Engineer with drilling operations scope,
+
+330
+00:13:50,300 --> 00:13:51,600
+and Analyst with read-only access.
+
+331
+00:13:52,060 --> 00:13:53,940
+Each row displays the username, assigned role,
+
+332
+00:13:54,460 --> 00:13:55,760
+active status, creation date,
+
+333
+00:13:56,240 --> 00:13:58,780
+and action controls for credential management and account deletion.
+
+334
+00:13:58,780 --> 00:14:01,700
+Now we demonstrate the platform's role-based access control in action.
+
+335
+00:14:01,940 --> 00:14:03,680
+Opening the profile menu reveals the current session —
+
+336
+00:14:03,680 --> 00:14:05,940
+Admin Access — with options for the Operations Dashboard,
+
+337
+00:14:06,500 --> 00:14:07,860
+Live Simulator, and Sign Out.
+
+338
+00:14:08,120 --> 00:14:09,630
+We also see the Active Alerts system —
+
+339
+00:14:09,630 --> 00:14:13,240
+a notification popover shows 1 Warning: "ML Operational Deviation —
+
+340
+00:14:13,240 --> 00:14:15,840
+Anomaly score 0.55, parameter drift detected",
+
+341
+00:14:16,220 --> 00:14:18,420
+with direct links to the live simulator and Assam Basin
+
+342
+00:14:18,420 --> 00:14:18,540
+context.
+
+343
+00:14:20,800 --> 00:14:22,860
+Signing out and re-authenticating as Engineer —
+
+344
+00:14:22,860 --> 00:14:23,540
+notice what changes.
+
+345
+00:14:24,060 --> 00:14:26,380
+The sidebar still shows Operations and Intelligence & Tools sections,
+
+346
+00:14:26,380 --> 00:14:28,720
+but the Administration section is completely hidden.
+
+347
+00:14:28,720 --> 00:14:30,880
+This is RBAC enforcement in real-time —
+
+348
+00:14:30,880 --> 00:14:32,420
+the Engineer role cannot access User Management.
+
+349
+00:14:32,840 --> 00:14:36,240
+We quickly navigate through the Engineer's view: Dashboard with the same operational data,
+
+350
+00:14:36,640 --> 00:14:38,700
+Nearby Wells with full GIS analysis capability,
+
+351
+00:14:39,120 --> 00:14:41,480
+Correlation module, Reports Studio — all functional.
+
+352
+00:14:42,000 --> 00:14:44,660
+The Engineer has operational access to every drilling intelligence tool,
+
+353
+00:14:45,000 --> 00:14:46,080
+but zero administrative control.
+
+354
+00:14:46,400 --> 00:14:48,913
+Signing out once more and logging in as the Analyst —
+
+355
+00:14:48,913 --> 00:14:49,540
+the read-only role.
+
+356
+00:14:49,760 --> 00:14:51,200
+Again, no Administration section in the sidebar.
+
+357
+00:14:51,580 --> 00:14:53,940
+The Analyst can view the Dashboard, explore Nearby Wells,
+
+358
+00:14:54,680 --> 00:14:57,160
+examine Correlation data, query the NWIS assistant,
+
+359
+00:14:57,560 --> 00:14:59,980
+browse the Knowledge Repository, and review Reports —
+
+360
+00:14:59,980 --> 00:15:04,160
+but notice the Reports Studio metrics show "Awaiting scope analysis" and "Awaiting execution" —
+
+361
+00:15:04,160 --> 00:15:06,680
+indicating the Analyst cannot trigger new report compilations.
+
+362
+00:15:06,680 --> 00:15:08,600
+This three-tier permission model — Admin, Engineer,
+
+363
+00:15:08,600 --> 00:15:08,980
+Analyst —
+
+364
+00:15:08,980 --> 00:15:14,200
+ensures that sensitive operations like user management and certain data modifications are restricted to authorized personnel,
+
+365
+00:15:14,620 --> 00:15:16,460
+while intelligence and monitoring remain broadly accessible.
+
+366
+00:15:16,800 --> 00:15:19,620
+Finally, the Command Palette — activated with Ctrl+K —
+
+367
+00:15:19,620 --> 00:15:22,140
+provides instant access to every page and feature via keyboard
+
+368
+00:15:22,140 --> 00:15:22,420
+search.
+
+369
+00:15:22,420 --> 00:15:25,260
+Type a command, page name, or well identifier,
+
+370
+00:15:25,260 --> 00:15:26,400
+and the platform navigates directly.
+
+371
+00:15:26,940 --> 00:15:28,340
+Navigation items, tool actions,
+
+372
+00:15:28,340 --> 00:15:30,480
+and quick links are all indexed and searchable.
+
+373
+00:15:30,640 --> 00:15:32,960
+And the theme toggle switches between dark and light modes —
+
+374
+00:15:32,960 --> 00:15:37,360
+here we see the entire platform rendered in a clean light theme with optimized contrast for daylight field conditions,
+
+375
+00:15:37,960 --> 00:15:39,860
+then back to the dark theme preferred for control room
+
+376
+00:15:39,860 --> 00:15:40,080
+environments.
+
+377
+00:15:40,080 --> 00:15:43,620
+What you've witnessed is a complete,
+
+378
+00:15:43,620 --> 00:15:45,120
+end-to-end drilling intelligence platform —
+
+379
+00:15:45,120 --> 00:15:47,300
+from authentication and role-based access control,
+
+380
+00:15:47,300 --> 00:15:50,140
+through real-time telemetry monitoring and machine-learning anomaly detection,
+
+381
+00:15:50,140 --> 00:15:54,080
+to knowledge graph-powered question answering and automated engineering report generation.
+
+382
+00:15:54,080 --> 00:15:58,120
+Every feature is designed for one purpose: giving drilling engineers the evidence they need to make safer,
+
+383
+00:15:58,520 --> 00:16:00,120
+faster, better decisions ahead of the bit.
+
+384
+00:16:00,520 --> 00:16:02,680
+This is eRTMAC-NWIS —
+
+385
+00:16:02,680 --> 00:16:04,600
+Nearby Wells Intelligence for Oil India Limited.
